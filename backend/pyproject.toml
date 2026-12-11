@@ -1,0 +1,10 @@
+[project]
+name = "nexops-backend"
+version = "0.1.0"
+description = "NexOps AI Backend API Foundation"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-v --strict-markers"

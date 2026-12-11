@@ -1,0 +1,2 @@
+# Placeholder so Alembic versions directory is tracked in Git.
+# Future migrations (including `CREATE EXTENSION IF NOT EXISTS vector;`) go here.
