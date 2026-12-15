@@ -5,6 +5,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Activity,
+  AlertOctagon,
+  Boxes,
   LayoutDashboard,
   LogOut,
   Users,
@@ -42,6 +44,18 @@ export function DashboardShell({ children }: DashboardShellProps) {
       visible: true,
     },
     {
+      label: "Applications",
+      href: "/dashboard/applications",
+      icon: Boxes,
+      visible: true,
+    },
+    {
+      label: "Incidents",
+      href: "/dashboard/incidents",
+      icon: AlertOctagon,
+      visible: true,
+    },
+    {
       label: "User Management",
       href: "/dashboard/users",
       icon: Users,
@@ -60,7 +74,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-6">
-            <NexOpsBrand href="/dashboard" subtitle="Phase 2 · Identity & RBAC" />
+            <NexOpsBrand href="/dashboard" subtitle="Operations & Incident Control" />
 
             <nav aria-label="Dashboard Navigation" className="hidden items-center gap-1 md:flex">
               {navItems.map((item) => {

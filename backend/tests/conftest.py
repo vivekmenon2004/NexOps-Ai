@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Generator
 import os
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -28,12 +29,22 @@ from app.db.base import Base  # noqa: E402
 from app.db.session import get_db  # noqa: E402
 from app.main import create_app  # noqa: E402
 import app.models  # noqa: E402, F401
+from app.models.application import (  # noqa: E402
+    Application,
+    ApplicationEnvironment,
+    ApplicationService,
+    ApplicationUser,
+    HealthStatus,
+    ServiceType,
+)
 from app.models.user import User, UserRole  # noqa: E402
 
 
 @pytest.fixture
-def test_settings() -> Settings:
-    """Return isolated Settings instance with fast Argon2 test parameters."""
+def test_settings(tmp_path: Path) -> Settings:
+    """Return isolated Settings instance with fast Argon2 test parameters and temp log dir."""
+    log_dir = tmp_path / "incident_logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
     return Settings(
         environment="test",
         log_level="WARNING",
@@ -46,6 +57,8 @@ def test_settings() -> Settings:
         argon2_time_cost=1,
         argon2_memory_cost=8192,
         argon2_parallelism=1,
+        incident_log_storage_dir=str(log_dir),
+        incident_log_max_bytes=5 * 1024 * 1024,
     )
 
 
@@ -157,3 +170,87 @@ def auth_headers_for(test_settings: Settings) -> Callable[[User], dict[str, str]
         return {"Authorization": f"Bearer {issued.token}"}
 
     return _make_headers
+
+
+@pytest.fixture
+def application_factory(db_session: Session) -> Callable[..., Application]:
+    """Factory fixture to create applications directly in the test DB."""
+    counter = 0
+
+    def _create_application(
+        *,
+        created_by: User,
+        name: str | None = None,
+        description: str = "Core enterprise operations application.",
+        owner: str = "Platform Engineering",
+        environment: ApplicationEnvironment = ApplicationEnvironment.PRODUCTION,
+        repository_url: str | None = "https://github.com/example/nexops-service",
+        health_status: HealthStatus = HealthStatus.HEALTHY,
+        is_active: bool = True,
+        assigned_users: list[User] | None = None,
+    ) -> Application:
+        nonlocal counter
+        counter += 1
+        application = Application(
+            name=name or f"Core App {counter}",
+            description=description,
+            owner=owner,
+            environment=environment,
+            repository_url=repository_url,
+            health_status=health_status,
+            is_active=is_active,
+            created_by=created_by.id,
+        )
+        db_session.add(application)
+        db_session.flush()
+
+        for member in assigned_users or []:
+            db_session.add(
+                ApplicationUser(
+                    application_id=application.id,
+                    user_id=member.id,
+                    assigned_by=created_by.id,
+                )
+            )
+
+        db_session.commit()
+        db_session.refresh(application)
+        return application
+
+    return _create_application
+
+
+@pytest.fixture
+def service_factory(db_session: Session) -> Callable[..., ApplicationService]:
+    """Factory fixture to create services under an application."""
+    counter = 0
+
+    def _create_service(
+        *,
+        application: Application,
+        created_by: User,
+        name: str | None = None,
+        description: str = "Backend microservice component.",
+        service_type: ServiceType = ServiceType.API,
+        endpoint_url: str | None = "https://api.example.com/v1",
+        health_status: HealthStatus = HealthStatus.HEALTHY,
+        is_active: bool = True,
+    ) -> ApplicationService:
+        nonlocal counter
+        counter += 1
+        service = ApplicationService(
+            application_id=application.id,
+            name=name or f"Service {counter}",
+            description=description,
+            service_type=service_type,
+            endpoint_url=endpoint_url,
+            health_status=health_status,
+            is_active=is_active,
+            created_by=created_by.id,
+        )
+        db_session.add(service)
+        db_session.commit()
+        db_session.refresh(service)
+        return service
+
+    return _create_service

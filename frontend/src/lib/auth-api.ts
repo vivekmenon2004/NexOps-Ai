@@ -28,7 +28,7 @@ interface ErrorBody {
   errors?: ValidationErrorItem[];
 }
 
-async function parseErrorMessage(response: Response): Promise<string> {
+export async function parseErrorMessage(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as ErrorBody;
     if (Array.isArray(body.errors) && body.errors.length > 0) {
@@ -46,14 +46,18 @@ async function parseErrorMessage(response: Response): Promise<string> {
   return response.statusText || "Request failed. Please try again.";
 }
 
-async function apiFetch<T>(
+export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
   token?: string
 ): Promise<T> {
   const baseUrl = getPublicApiBaseUrl();
   const headers = new Headers(options.headers);
-  if (!headers.has("Content-Type") && options.body) {
+  if (
+    !headers.has("Content-Type") &&
+    options.body &&
+    !(options.body instanceof FormData)
+  ) {
     headers.set("Content-Type", "application/json");
   }
   if (token) {

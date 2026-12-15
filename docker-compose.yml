@@ -40,6 +40,10 @@ services:
       ARGON2_TIME_COST: ${ARGON2_TIME_COST:-3}
       ARGON2_MEMORY_COST: ${ARGON2_MEMORY_COST:-65536}
       ARGON2_PARALLELISM: ${ARGON2_PARALLELISM:-4}
+      INCIDENT_LOG_STORAGE_DIR: ${INCIDENT_LOG_STORAGE_DIR:-/var/lib/nexops/logs}
+      INCIDENT_LOG_MAX_BYTES: ${INCIDENT_LOG_MAX_BYTES:-5242880}
+    volumes:
+      - nexops_incident_logs:/var/lib/nexops/logs
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     depends_on:
@@ -96,6 +100,8 @@ services:
 volumes:
   nexops_pgdata:
     name: nexops_pgdata
+  nexops_incident_logs:
+    name: nexops_incident_logs
 
 networks:
   nexops_network:

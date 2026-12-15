@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import {
+  AlertOctagon,
   ArrowRight,
+  Boxes,
   CheckCircle2,
   KeyRound,
   ShieldCheck,
@@ -17,20 +19,21 @@ import type { UserRole } from "@/types/auth";
 
 const ROLE_CAPABILITIES: Record<UserRole, string[]> = {
   Administrator: [
-    "View all registered platform accounts",
-    "Assign or modify user RBAC roles (Administrator, Developer, Viewer)",
-    "Activate and deactivate user accounts",
-    "Manage future application assignments and governance settings",
+    "Create, edit, deactivate, and assign applications across teams",
+    "Manage services, manual health statuses, and user accounts",
+    "Create, assign, investigate, resolve, comment on, and close incidents",
+    "Upload and download incident diagnostic logs",
   ],
   Developer: [
-    "Access authenticated developer profile and session controls",
-    "Ready for upcoming Phase 3+ operational and incident workflows",
-    "Restricted from user directory and role administration",
+    "View assigned applications and manage registered service components",
+    "Report incidents, transition lifecycle states, comment, and upload logs",
+    "Record root cause and resolution findings for assigned applications",
+    "Restricted from application creation, assignment, and user administration",
   ],
   Viewer: [
-    "Access authenticated viewer profile and session controls",
-    "Read-only baseline workspace access",
-    "Restricted from administrative and user management operations",
+    "View assigned applications, registered services, and permitted incidents",
+    "Inspect incident comments, audit history, and download permitted logs",
+    "Read-only access enforced across backend APIs and workspace UI",
   ],
 };
 
@@ -53,20 +56,36 @@ function DashboardContent() {
               Welcome, {user.full_name}
             </h1>
             <p className="mt-1 text-sm text-slate-400">
-              Your session is verified via signed Bearer JWT and server-side RBAC.
+              Your session is verified via signed Bearer JWT and application-level RBAC.
             </p>
           </div>
 
-          {user.role === "Administrator" ? (
+          <div className="flex flex-wrap items-center gap-3">
             <Link
-              href="/dashboard/users"
+              href="/dashboard/applications"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-semibold text-slate-100 transition-colors duration-200 hover:border-slate-600 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+            >
+              <Boxes className="h-4 w-4 text-indigo-400" aria-hidden="true" />
+              <span>Applications</span>
+            </Link>
+            <Link
+              href="/dashboard/incidents"
               className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-200 hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
             >
-              <Users className="h-4 w-4" aria-hidden="true" />
-              <span>Manage Users</span>
+              <AlertOctagon className="h-4 w-4" aria-hidden="true" />
+              <span>Incidents</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
-          ) : null}
+            {user.role === "Administrator" ? (
+              <Link
+                href="/dashboard/users"
+                className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-4 py-2.5 text-sm font-semibold text-indigo-200 transition-colors duration-200 hover:bg-indigo-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+              >
+                <Users className="h-4 w-4" aria-hidden="true" />
+                <span>Manage Users</span>
+              </Link>
+            ) : null}
+          </div>
         </div>
 
         <div className="grid gap-6 lg:grid-cols-2">

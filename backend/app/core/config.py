@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "NexOps AI"
-    app_version: str = "0.2.0"
+    app_version: str = "0.3.0"
     environment: Literal["development", "staging", "production", "test"] = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     argon2_time_cost: int = 3
     argon2_memory_cost: int = 65536
     argon2_parallelism: int = 4
+
+    incident_log_storage_dir: str = "/var/lib/nexops/logs"
+    incident_log_max_bytes: int = 5 * 1024 * 1024
 
     @field_validator("database_url")
     @classmethod
@@ -79,6 +82,23 @@ class Settings(BaseSettings):
         """Ensure Argon2 memory_cost is at least 8192 KiB."""
         if value < 8192:
             raise ValueError("ARGON2_MEMORY_COST must be at least 8192 KiB.")
+        return value
+
+    @field_validator("incident_log_storage_dir")
+    @classmethod
+    def validate_incident_log_storage_dir(cls, value: str) -> str:
+        """Ensure a non-empty log upload storage directory is configured."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("INCIDENT_LOG_STORAGE_DIR must not be empty.")
+        return cleaned
+
+    @field_validator("incident_log_max_bytes")
+    @classmethod
+    def validate_incident_log_max_bytes(cls, value: int) -> int:
+        """Ensure max incident log size is positive and capped at 5 MB."""
+        if value < 1 or value > 5 * 1024 * 1024:
+            raise ValueError("INCIDENT_LOG_MAX_BYTES must be between 1 and 5242880 bytes.")
         return value
 
     @field_validator("log_level", mode="before")

@@ -21,7 +21,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH"
 
 RUN groupadd --gid 10001 appgroup && \
-    useradd --uid 10001 --gid appgroup --shell /bin/false --create-home appuser
+    useradd --uid 10001 --gid appgroup --shell /bin/false --create-home appuser && \
+    mkdir -p /var/lib/nexops/logs && \
+    chown -R appuser:appgroup /var/lib/nexops/logs
 
 WORKDIR /app
 
