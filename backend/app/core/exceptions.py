@@ -1,12 +1,34 @@
 """Centralised exception handlers ensuring safe, consistent error responses."""
 
 import logging
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 logger = logging.getLogger("nexops.exceptions")
+
+SENSITIVE_INPUT_FIELDS = frozenset({"password", "confirm_password", "current_password", "token"})
+
+
+def _sanitize_validation_errors(errors: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Strip sensitive input values and serialize exception context safely."""
+    sanitized: list[dict[str, Any]] = []
+    for err in errors:
+        entry: dict[str, Any] = {
+            "type": err.get("type"),
+            "loc": err.get("loc"),
+            "msg": err.get("msg"),
+        }
+        loc = err.get("loc") or ()
+        is_sensitive = any(
+            isinstance(part, str) and part.lower() in SENSITIVE_INPUT_FIELDS for part in loc
+        )
+        if "input" in err and not is_sensitive:
+            entry["input"] = err["input"]
+        sanitized.append(entry)
+    return sanitized
 
 
 def register_exception_handlers(app: FastAPI) -> None:
@@ -24,6 +46,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=exc.status_code,
             content={"detail": exc.detail},
+            headers=exc.headers,
         )
 
     @app.exception_handler(RequestValidationError)
@@ -38,7 +61,10 @@ def register_exception_handlers(app: FastAPI) -> None:
         )
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            content={"detail": "Request validation failed.", "errors": exc.errors()},
+            content={
+                "detail": "Request validation failed.",
+                "errors": _sanitize_validation_errors(list(exc.errors())),
+            },
         )
 
     @app.exception_handler(Exception)

@@ -6,6 +6,7 @@ import {
   ShieldAlert,
   Terminal,
 } from "lucide-react";
+import { HomeHeaderActions } from "@/components/auth/HomeHeaderActions";
 import { SystemHealthPanel } from "@/components/SystemHealthPanel";
 import { fetchServerBackendReadiness } from "@/lib/api";
 import { getPublicApiBaseUrl } from "@/lib/config";
@@ -60,9 +61,12 @@ export default async function HomePage() {
               </span>
             </div>
           </div>
-          <span className="hidden font-mono text-xs text-slate-400 sm:inline">
-            Phase 1 · Engineering Foundation
-          </span>
+          <div className="flex items-center gap-4">
+            <span className="hidden font-mono text-xs text-slate-400 md:inline">
+              Phase 2 · Auth &amp; RBAC
+            </span>
+            <HomeHeaderActions />
+          </div>
         </div>
       </header>
 

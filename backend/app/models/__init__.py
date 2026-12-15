@@ -1,1 +1,5 @@
-"""SQLAlchemy ORM models package (populated in subsequent phases)."""
+"""SQLAlchemy ORM models package."""
+
+from app.models.user import RevokedToken, User, UserRole
+
+__all__ = ["RevokedToken", "User", "UserRole"]
