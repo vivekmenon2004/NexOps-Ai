@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ShieldAlert, ArrowLeft } from "lucide-react";
+import { ArrowLeft, ShieldAlert } from "lucide-react";
 import type { UserRole } from "@/types/auth";
 
 interface AccessDeniedProps {
@@ -12,22 +12,22 @@ export function AccessDenied({
   requiredRoles,
 }: AccessDeniedProps) {
   return (
-    <div className="mx-auto max-w-lg rounded-2xl border border-rose-500/30 bg-slate-900/80 p-8 text-center shadow-xl backdrop-blur">
-      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/15 text-rose-400">
-        <ShieldAlert className="h-6 w-6" aria-hidden="true" />
+    <div className="mx-auto max-w-lg rounded-2xl border border-border-strong bg-surface p-8 text-center shadow-overlay">
+      <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/10 text-status-danger">
+        <ShieldAlert className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />
       </div>
-      <p className="mt-4 font-mono text-xs uppercase tracking-widest text-rose-400">
-        HTTP 403 · Access Denied
+      <p className="mt-4 font-mono text-xs text-status-danger">
+        HTTP 403 · Access denied
       </p>
-      <h1 className="mt-2 text-xl font-semibold text-slate-100">
-        Insufficient Permissions
+      <h1 className="mt-1.5 text-xl font-medium text-ink">
+        Insufficient permissions
       </h1>
-      <p className="mt-2 text-sm leading-relaxed text-slate-300">
+      <p className="mt-2 text-sm leading-relaxed text-ink-secondary">
         Your current role
         {currentRole ? (
           <>
             {" "}
-            (<span className="font-semibold text-slate-100">{currentRole}</span>)
+            (<span className="font-medium text-ink">{currentRole}</span>)
           </>
         ) : null}{" "}
         does not have authorization to view this section.
@@ -35,7 +35,7 @@ export function AccessDenied({
           <>
             {" "}
             Required role:{" "}
-            <span className="font-semibold text-indigo-300">
+            <span className="font-medium text-ink">
               {requiredRoles.join(", ")}
             </span>
             .
@@ -45,10 +45,10 @@ export function AccessDenied({
       <div className="mt-6 flex justify-center">
         <Link
           href="/dashboard"
-          className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-100 transition-colors duration-200 hover:border-slate-600 hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-lg border border-border-subtle bg-surface-elevated px-4 py-2 text-xs font-medium text-ink transition-colors duration-150 hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Return to Dashboard
+          <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+          <span>Return to overview</span>
         </Link>
       </div>
     </div>

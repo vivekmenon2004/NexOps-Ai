@@ -18,6 +18,7 @@ import {
   isPasswordStrong,
   PasswordStrengthChecklist,
 } from "@/components/auth/PasswordStrengthChecklist";
+import { FormField } from "@/components/ui/FormField";
 import { useAuth } from "@/context/AuthContext";
 import { ApiRequestError, registerAccount } from "@/lib/auth-api";
 
@@ -84,40 +85,48 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col justify-between bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-indigo-950/30 via-slate-950 to-slate-950 px-4 py-8 sm:px-6">
-      <div className="mx-auto w-full max-w-md">
-        <NexOpsBrand href="/" subtitle="Enterprise IT Operations" />
+    <div className="flex min-h-screen flex-col justify-between bg-canvas px-4 py-8 sm:px-6">
+      <div className="mx-auto flex w-full max-w-md items-center justify-between">
+        <NexOpsBrand href="/" subtitle="IT operations control plane" />
+        <Link
+          href="/login"
+          className="cursor-pointer rounded px-2 py-1 text-xs font-medium text-ink-muted transition-colors duration-150 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          Sign in
+        </Link>
       </div>
 
       <main className="mx-auto my-8 w-full max-w-md">
-        <div className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-6 shadow-2xl backdrop-blur sm:p-8">
+        <div className="rounded-2xl border border-border-strong bg-surface p-6 shadow-panel sm:p-8">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-50">
-              Create your account
+            <h1 className="text-2xl font-medium tracking-[-0.02em] text-ink">
+              Create an account
             </h1>
-            <p className="mt-1.5 text-sm text-slate-400">
-              Register for NexOps AI workspace access.
+            <p className="mt-1.5 text-sm text-ink-muted">
+              Register for read-only Viewer workspace access
             </p>
           </div>
 
-          <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-indigo-500/25 bg-indigo-500/10 p-3 text-xs text-indigo-200">
+          <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-border-subtle bg-canvas/70 p-3 text-xs text-ink-secondary">
             <Info
-              className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400"
+              className="mt-0.5 h-4 w-4 shrink-0 text-accent"
+              strokeWidth={1.5}
               aria-hidden="true"
             />
             <span>
-              New accounts receive <strong>Viewer</strong> permissions by default.
-              An Administrator can update your role after registration.
+              Public registrations receive <strong>Viewer</strong> permissions by
+              default. An Administrator grants Developer or Administrator roles.
             </span>
           </div>
 
           {errorMessage ? (
             <div
               role="alert"
-              className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-200"
+              className="mt-4 flex items-start gap-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-200"
             >
               <AlertCircle
-                className="mt-0.5 h-4 w-4 shrink-0 text-rose-400"
+                className="mt-0.5 h-4 w-4 shrink-0 text-status-danger"
+                strokeWidth={1.5}
                 aria-hidden="true"
               />
               <span>{errorMessage}</span>
@@ -125,119 +134,80 @@ export default function RegisterPage() {
           ) : null}
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
-            <div>
-              <label
-                htmlFor="register-full-name"
-                className="block text-xs font-medium uppercase tracking-wider text-slate-300"
-              >
-                Full Name
-              </label>
-              <div className="relative mt-2">
-                <User
-                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
-                  aria-hidden="true"
-                />
-                <input
-                  id="register-full-name"
-                  name="full_name"
-                  type="text"
-                  autoComplete="name"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Alex Rivera"
-                  className="w-full rounded-xl border border-slate-700/90 bg-slate-950/80 py-2.5 pl-10 pr-3.5 text-sm text-slate-100 placeholder:text-slate-500 transition-colors duration-200 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                />
-              </div>
-            </div>
+            <FormField
+              id="register-full-name"
+              name="full_name"
+              label="Full name"
+              type="text"
+              autoComplete="name"
+              required
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="Alex Rivera"
+              leadingIcon={
+                <User className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              }
+            />
 
-            <div>
-              <label
-                htmlFor="register-email"
-                className="block text-xs font-medium uppercase tracking-wider text-slate-300"
-              >
-                Email Address
-              </label>
-              <div className="relative mt-2">
-                <Mail
-                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
-                  aria-hidden="true"
-                />
-                <input
-                  id="register-email"
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="alex.rivera@company.com"
-                  className="w-full rounded-xl border border-slate-700/90 bg-slate-950/80 py-2.5 pl-10 pr-3.5 text-sm text-slate-100 placeholder:text-slate-500 transition-colors duration-200 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                />
-              </div>
-            </div>
+            <FormField
+              id="register-email"
+              name="email"
+              label="Email address"
+              type="email"
+              autoComplete="email"
+              spellCheck={false}
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@company.com"
+              leadingIcon={
+                <Mail className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              }
+            />
 
-            <div>
-              <label
-                htmlFor="register-password"
-                className="block text-xs font-medium uppercase tracking-wider text-slate-300"
-              >
-                Password
-              </label>
-              <div className="relative mt-2">
-                <Lock
-                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
-                  aria-hidden="true"
-                />
-                <input
-                  id="register-password"
-                  name="password"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="new-password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Create a strong password"
-                  className="w-full rounded-xl border border-slate-700/90 bg-slate-950/80 py-2.5 pl-10 pr-11 text-sm text-slate-100 placeholder:text-slate-500 transition-colors duration-200 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                />
+            <FormField
+              id="register-password"
+              name="password"
+              label="Password"
+              type={showPassword ? "text" : "password"}
+              autoComplete="new-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Password"
+              leadingIcon={
+                <Lock className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              }
+              trailingAction={
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors duration-200 hover:bg-slate-800 hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                  className="inline-flex min-h-[28px] min-w-[28px] cursor-pointer items-center justify-center rounded-md text-ink-muted transition-colors duration-150 hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   {showPassword ? (
-                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    <EyeOff className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                   ) : (
-                    <Eye className="h-4 w-4" aria-hidden="true" />
+                    <Eye className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                   )}
                 </button>
-              </div>
-            </div>
+              }
+            />
 
-            <div>
-              <label
-                htmlFor="register-confirm-password"
-                className="block text-xs font-medium uppercase tracking-wider text-slate-300"
-              >
-                Confirm Password
-              </label>
-              <div className="relative mt-2">
-                <Lock
-                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
-                  aria-hidden="true"
-                />
-                <input
-                  id="register-confirm-password"
-                  name="confirm_password"
-                  type={showConfirmPassword ? "text" : "password"}
-                  autoComplete="new-password"
-                  required
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter your password"
-                  className="w-full rounded-xl border border-slate-700/90 bg-slate-950/80 py-2.5 pl-10 pr-11 text-sm text-slate-100 placeholder:text-slate-500 transition-colors duration-200 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                />
+            <FormField
+              id="register-confirm-password"
+              name="confirm_password"
+              label="Confirm password"
+              type={showConfirmPassword ? "text" : "password"}
+              autoComplete="new-password"
+              required
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Confirm password"
+              leadingIcon={
+                <Lock className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              }
+              trailingAction={
                 <button
                   type="button"
                   onClick={() => setShowConfirmPassword((prev) => !prev)}
@@ -246,16 +216,16 @@ export default function RegisterPage() {
                       ? "Hide confirm password"
                       : "Show confirm password"
                   }
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors duration-200 hover:bg-slate-800 hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                  className="inline-flex min-h-[28px] min-w-[28px] cursor-pointer items-center justify-center rounded-md text-ink-muted transition-colors duration-150 hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   {showConfirmPassword ? (
-                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    <EyeOff className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                   ) : (
-                    <Eye className="h-4 w-4" aria-hidden="true" />
+                    <Eye className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                   )}
                 </button>
-              </div>
-            </div>
+              }
+            />
 
             <PasswordStrengthChecklist
               password={password}
@@ -265,7 +235,7 @@ export default function RegisterPage() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-950/50 transition-colors duration-200 hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex min-h-[40px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-ink px-4 py-2 text-sm font-medium text-canvas shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors duration-150 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isSubmitting ? (
                 <>
@@ -278,11 +248,11 @@ export default function RegisterPage() {
             </button>
           </form>
 
-          <p className="mt-6 border-t border-slate-800 pt-5 text-center text-xs text-slate-400">
-            Already have an account?{" "}
+          <p className="mt-6 border-t border-border-subtle pt-5 text-center text-xs text-ink-muted">
+            Already registered?{" "}
             <Link
               href="/login"
-              className="cursor-pointer font-semibold text-indigo-400 transition-colors duration-200 hover:text-indigo-300"
+              className="cursor-pointer font-medium text-ink transition-colors duration-150 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               Sign in
             </Link>
@@ -290,8 +260,8 @@ export default function RegisterPage() {
         </div>
       </main>
 
-      <footer className="mx-auto w-full max-w-md text-center font-mono text-[11px] text-slate-500">
-        NexOps AI · Argon2id Protected Registration
+      <footer className="mx-auto w-full max-w-md text-center font-mono text-[11px] text-ink-muted">
+        NexOps AI · Argon2id protected credentials
       </footer>
     </div>
   );

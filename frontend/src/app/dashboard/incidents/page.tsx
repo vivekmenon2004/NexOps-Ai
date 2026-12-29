@@ -1,27 +1,29 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import {
-  AlertCircle,
-  AlertOctagon,
-  ChevronLeft,
-  ChevronRight,
-  Loader2,
-  Plus,
-  RefreshCw,
-  Search,
-} from "lucide-react";
+import { AlertOctagon, Plus, RefreshCw, RotateCcw } from "lucide-react";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { DashboardShell } from "@/components/layout/DashboardShell";
-import {
-  IncidentStatusBadge,
-  SeverityBadge,
-} from "@/components/operations/StatusBadges";
+import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ErrorState } from "@/components/ui/ErrorState";
+import { FilterDropdown } from "@/components/ui/FilterDropdown";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Pagination } from "@/components/ui/Pagination";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { SeverityBadge } from "@/components/ui/SeverityBadge";
+import { IncidentStatusBadge } from "@/components/ui/StatusBadge";
+import { UserAvatar } from "@/components/ui/UserAvatar";
 import { useAuth } from "@/context/AuthContext";
-import { ApiRequestError } from "@/lib/auth-api";
-import { fetchApplications, fetchIncidents } from "@/lib/operations-api";
+import { ApiRequestError, fetchUsers } from "@/lib/auth-api";
+import { formatDate } from "@/lib/formatters";
+import {
+  fetchApplicationAssignments,
+  fetchApplications,
+  fetchIncidents,
+} from "@/lib/operations-api";
 import type {
   Application,
   Incident,
@@ -38,9 +40,32 @@ const STATUSES: IncidentStatus[] = [
 ];
 const PAGE_SIZE = 10;
 
+type SortField =
+  | "created_at"
+  | "updated_at"
+  | "severity"
+  | "status"
+  | "incident_number";
+
+interface DeveloperOption {
+  value: string;
+  label: string;
+}
+
+function isValidStatus(value: string | null): value is IncidentStatus {
+  return value !== null && STATUSES.includes(value as IncidentStatus);
+}
+
+function isValidSeverity(value: string | null): value is IncidentSeverity {
+  return value !== null && SEVERITIES.includes(value as IncidentSeverity);
+}
+
 function IncidentsListContent() {
   const searchParams = useSearchParams();
   const initialAppId = searchParams.get("applicationId") ?? "";
+  const rawStatus = searchParams.get("status");
+  const rawSeverity = searchParams.get("severity");
+  const initialAssignedTo = searchParams.get("assignedTo") ?? "";
 
   const { token, user } = useAuth();
   const canCreateIncident =
@@ -48,6 +73,9 @@ function IncidentsListContent() {
 
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
+  const [developerOptions, setDeveloperOptions] = useState<DeveloperOption[]>(
+    []
+  );
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
@@ -55,28 +83,119 @@ function IncidentsListContent() {
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [applicationFilter, setApplicationFilter] = useState(initialAppId);
-  const [statusFilter, setStatusFilter] = useState<IncidentStatus | "">("");
-  const [severityFilter, setSeverityFilter] = useState<IncidentSeverity | "">("");
-  const [categoryFilter, setCategoryFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState<IncidentStatus | "">(
+    isValidStatus(rawStatus) ? rawStatus : ""
+  );
+  const [severityFilter, setSeverityFilter] = useState<IncidentSeverity | "">(
+    isValidSeverity(rawSeverity) ? rawSeverity : ""
+  );
+  const [assignedToFilter, setAssignedToFilter] = useState(initialAssignedTo);
+  const [categoryInput, setCategoryInput] = useState("");
   const [appliedCategory, setAppliedCategory] = useState("");
   const [createdFrom, setCreatedFrom] = useState("");
   const [createdTo, setCreatedTo] = useState("");
-  const [sortBy, setSortBy] = useState<
-    "created_at" | "updated_at" | "severity" | "status" | "incident_number"
-  >("created_at");
+  const [sortBy, setSortBy] = useState<SortField>("created_at");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
 
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  // Debounce text filters so typing feels responsive while remaining server-filtered.
   useEffect(() => {
-    if (!token) return;
-    void fetchApplications(token, { page: 1, pageSize: 100 })
-      .then((res) => setApplications(res.items))
-      .catch(() => {
-        // Applications dropdown stays empty if fetch fails; incident fetch surfaces error.
-      });
-  }, [token]);
+    const timer = setTimeout(() => {
+      const trimmed = searchInput.trim();
+      if (trimmed !== appliedSearch) {
+        setPage(1);
+        setAppliedSearch(trimmed);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [appliedSearch, searchInput]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const trimmed = categoryInput.trim();
+      if (trimmed !== appliedCategory) {
+        setPage(1);
+        setAppliedCategory(trimmed);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [appliedCategory, categoryInput]);
+
+  useEffect(() => {
+    if (!token || !user) return;
+
+    let cancelled = false;
+
+    async function loadFilterMetadata() {
+      if (!token || !user) return;
+      try {
+        const appsRes = await fetchApplications(token, {
+          page: 1,
+          pageSize: 100,
+        });
+        if (cancelled) return;
+        setApplications(appsRes.items);
+
+        if (user.role === "Administrator") {
+          const usersRes = await fetchUsers(token, { page: 1, pageSize: 100 });
+          if (cancelled) return;
+          const devs = usersRes.items
+            .filter((u) => u.role === "Developer")
+            .sort((a, b) => a.full_name.localeCompare(b.full_name))
+            .map((u) => ({
+              value: u.id,
+              label: u.is_active ? u.full_name : `${u.full_name} (Inactive)`,
+            }));
+          setDeveloperOptions(devs);
+          return;
+        }
+
+        const assignmentResults = await Promise.allSettled(
+          appsRes.items
+            .slice(0, 25)
+            .map((app) => fetchApplicationAssignments(token, app.id))
+        );
+        if (cancelled) return;
+
+        const devMap = new Map<string, DeveloperOption>();
+        for (const result of assignmentResults) {
+          if (result.status !== "fulfilled") continue;
+          for (const assignment of result.value) {
+            if (assignment.user_role !== "Developer") continue;
+            if (!devMap.has(assignment.user_id)) {
+              devMap.set(assignment.user_id, {
+                value: assignment.user_id,
+                label:
+                  assignment.user_id === user.id
+                    ? `${assignment.user_full_name} (Me)`
+                    : assignment.user_full_name,
+              });
+            }
+          }
+        }
+        if (user.role === "Developer" && !devMap.has(user.id)) {
+          devMap.set(user.id, {
+            value: user.id,
+            label: `${user.full_name} (Me)`,
+          });
+        }
+        setDeveloperOptions(
+          Array.from(devMap.values()).sort((a, b) =>
+            a.label.localeCompare(b.label)
+          )
+        );
+      } catch {
+        // Filter dropdown options gracefully degrade if metadata fails; incident list surfaces errors.
+      }
+    }
+
+    void loadFilterMetadata();
+    return () => {
+      cancelled = true;
+    };
+  }, [token, user]);
 
   const loadIncidents = useCallback(async () => {
     if (!token) return;
@@ -90,6 +209,7 @@ function IncidentsListContent() {
         applicationId: applicationFilter || undefined,
         status: statusFilter,
         severity: severityFilter,
+        assignedTo: assignedToFilter || undefined,
         category: appliedCategory || undefined,
         createdFrom: createdFrom
           ? new Date(`${createdFrom}T00:00:00Z`).toISOString()
@@ -116,6 +236,7 @@ function IncidentsListContent() {
     applicationFilter,
     appliedCategory,
     appliedSearch,
+    assignedToFilter,
     createdFrom,
     createdTo,
     page,
@@ -134,7 +255,7 @@ function IncidentsListContent() {
     event.preventDefault();
     setPage(1);
     setAppliedSearch(searchInput.trim());
-    setAppliedCategory(categoryFilter.trim());
+    setAppliedCategory(categoryInput.trim());
   }
 
   function handleResetFilters() {
@@ -143,7 +264,8 @@ function IncidentsListContent() {
     setApplicationFilter("");
     setStatusFilter("");
     setSeverityFilter("");
-    setCategoryFilter("");
+    setAssignedToFilter("");
+    setCategoryInput("");
     setAppliedCategory("");
     setCreatedFrom("");
     setCreatedTo("");
@@ -152,377 +274,397 @@ function IncidentsListContent() {
     setPage(1);
   }
 
-  return (
-    <DashboardShell>
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="inline-flex items-center gap-2 rounded-full border border-slate-800 bg-slate-900/80 px-3 py-1 text-xs font-medium text-indigo-300">
-              <AlertOctagon className="h-3.5 w-3.5" aria-hidden="true" />
-              Operational Incident Queue
-            </p>
-            <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-50">
-              Incidents
-            </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              Track, triage, and resolve incidents scoped to your authorized applications.
-            </p>
-          </div>
+  const hasActiveFilters = Boolean(
+    appliedSearch ||
+      applicationFilter ||
+      statusFilter ||
+      severityFilter ||
+      assignedToFilter ||
+      appliedCategory ||
+      createdFrom ||
+      createdTo ||
+      sortBy !== "created_at" ||
+      sortOrder !== "desc"
+  );
 
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => void loadIncidents()}
-              disabled={isLoading}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-200 transition-colors duration-200 hover:border-slate-600 hover:bg-slate-800 disabled:opacity-60"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`}
-                aria-hidden="true"
-              />
-              <span>Refresh</span>
-            </button>
-
-            {canCreateIncident ? (
-              <Link
-                href="/dashboard/incidents/new"
-                className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition-colors duration-200 hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Create Incident</span>
-              </Link>
-            ) : null}
-          </div>
-        </div>
-
-        {errorMessage ? (
-          <div
-            role="alert"
-            className="flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-200"
+  const columns = useMemo<DataTableColumn<Incident>[]>(
+    () => [
+      {
+        key: "incident_number",
+        header: "Incident",
+        render: (inc) => (
+          <Link
+            href={`/dashboard/incidents/${inc.id}`}
+            className="inline-flex cursor-pointer items-center font-mono text-xs font-medium text-accent transition-colors duration-150 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-            <span>{errorMessage}</span>
+            {inc.incident_number}
+          </Link>
+        ),
+      },
+      {
+        key: "title",
+        header: "Summary",
+        render: (inc) => (
+          <div className="max-w-sm">
+            <Link
+              href={`/dashboard/incidents/${inc.id}`}
+              className="line-clamp-1 cursor-pointer text-sm font-semibold text-ink transition-colors duration-150 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              {inc.title}
+            </Link>
+            <p className="mt-0.5 truncate text-xs text-ink-muted">
+              {inc.category}
+              {inc.service_name ? ` · ${inc.service_name}` : ""}
+            </p>
           </div>
-        ) : null}
+        ),
+      },
+      {
+        key: "application",
+        header: "Application",
+        render: (inc) => (
+          <Link
+            href={`/dashboard/applications/${inc.application_id}`}
+            className="cursor-pointer text-xs font-medium text-ink-secondary transition-colors duration-150 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            {inc.application_name}
+          </Link>
+        ),
+      },
+      {
+        key: "severity",
+        header: "Severity",
+        render: (inc) => <SeverityBadge severity={inc.severity} />,
+      },
+      {
+        key: "status",
+        header: "Status",
+        render: (inc) => <IncidentStatusBadge status={inc.status} />,
+      },
+      {
+        key: "assignee",
+        header: "Assigned Developer",
+        render: (inc) =>
+          inc.assignee ? (
+            <div className="flex items-center gap-2">
+              <UserAvatar
+                name={inc.assignee.full_name}
+                role="Developer"
+                size="sm"
+              />
+              <span className="truncate text-xs font-medium text-ink-secondary">
+                {inc.assignee.full_name}
+              </span>
+            </div>
+          ) : (
+            <span className="text-xs text-ink-muted">Unassigned</span>
+          ),
+      },
+      {
+        key: "created_at",
+        header: "Created",
+        align: "right",
+        render: (inc) => (
+          <span className="font-mono text-xs text-ink-muted">
+            {formatDate(inc.created_at)}
+          </span>
+        ),
+      },
+    ],
+    []
+  );
 
-        <section
-          aria-label="Incident Filters and Table"
-          className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 shadow-lg sm:p-5"
-        >
-          <form onSubmit={handleSearchSubmit} className="space-y-3">
-            <div className="grid gap-3 md:grid-cols-4">
-              <div className="relative md:col-span-2">
-                <Search
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
+  return (
+    <DashboardShell
+      breadcrumbs={[
+        { label: "Overview", href: "/dashboard" },
+        { label: "Incidents" },
+      ]}
+    >
+      <div className="space-y-6">
+        <PageHeader
+          title="Incidents"
+          description="Track, triage, assign, and resolve operational incidents across your authorized applications"
+          badge={
+            <span className="font-mono text-xs text-ink-muted">
+              {total} {total === 1 ? "incident" : "incidents"}
+            </span>
+          }
+          actions={
+            <>
+              <button
+                type="button"
+                onClick={() => void loadIncidents()}
+                disabled={isLoading}
+                className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-lg border border-border-subtle bg-surface-elevated px-3.5 py-2 text-xs font-medium text-ink-secondary transition-colors duration-150 hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`}
                   aria-hidden="true"
                 />
-                <input
-                  type="search"
-                  aria-label="Search by incident number or title"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Search NEX-INC number or title..."
-                  className="w-full rounded-xl border border-slate-700/90 bg-slate-950/80 py-2 pl-9 pr-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                />
-              </div>
+                <span>Refresh</span>
+              </button>
 
-              <div>
-                <label htmlFor="filter-category" className="sr-only">
-                  Filter by category
+              {canCreateIncident ? (
+                <Link
+                  href="/dashboard/incidents/new"
+                  className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 rounded-lg bg-ink px-4 py-1.5 text-xs font-medium text-canvas shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors duration-150 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  <Plus className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                  <span>Report incident</span>
+                </Link>
+              ) : null}
+            </>
+          }
+        />
+
+        <section
+          aria-label="Incident Search and Filters"
+          className="rounded-xl border border-border-subtle bg-surface p-4 shadow-panel sm:p-5"
+        >
+          <form onSubmit={handleSearchSubmit} className="space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <SearchInput
+                value={searchInput}
+                onChange={setSearchInput}
+                onClear={() => {
+                  setSearchInput("");
+                  setAppliedSearch("");
+                  setPage(1);
+                }}
+                ariaLabel="Search incidents by number or title"
+                placeholder="Search incident ID or title"
+                className="flex-1"
+              />
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  className="inline-flex min-h-[36px] cursor-pointer items-center justify-center rounded-lg border border-border-subtle bg-surface-elevated px-4 py-1.5 text-xs font-medium text-ink transition-colors duration-150 hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  Search
+                </button>
+                {hasActiveFilters ? (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-canvas/70 px-3.5 py-2 text-xs font-medium text-ink-muted transition-colors duration-150 hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Reset</span>
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <FilterDropdown
+                id="filter-application"
+                label="Application"
+                value={applicationFilter}
+                allLabel="All applications"
+                options={applications.map((app) => ({
+                  value: app.id,
+                  label: app.name,
+                }))}
+                onChange={(val) => {
+                  setApplicationFilter(val);
+                  setPage(1);
+                }}
+              />
+
+              <FilterDropdown
+                id="filter-status"
+                label="Status"
+                value={statusFilter}
+                allLabel="All statuses"
+                options={STATUSES.map((s) => ({ value: s, label: s }))}
+                onChange={(val) => {
+                  setStatusFilter(val as IncidentStatus | "");
+                  setPage(1);
+                }}
+              />
+
+              <FilterDropdown
+                id="filter-severity"
+                label="Severity"
+                value={severityFilter}
+                allLabel="All severities"
+                options={SEVERITIES.map((sev) => ({ value: sev, label: sev }))}
+                onChange={(val) => {
+                  setSeverityFilter(val as IncidentSeverity | "");
+                  setPage(1);
+                }}
+              />
+
+              <FilterDropdown
+                id="filter-assigned-developer"
+                label="Assigned Developer"
+                value={assignedToFilter}
+                allLabel="All developers"
+                options={developerOptions}
+                onChange={(val) => {
+                  setAssignedToFilter(val);
+                  setPage(1);
+                }}
+              />
+            </div>
+
+            <div className="grid gap-3 border-t border-border-subtle pt-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="filter-category"
+                  className="text-xs font-medium text-ink-muted"
+                >
+                  Category
                 </label>
                 <input
                   id="filter-category"
                   type="text"
-                  value={categoryFilter}
-                  onChange={(e) => setCategoryFilter(e.target.value)}
-                  placeholder="Filter by category..."
-                  className="w-full rounded-xl border border-slate-700/90 bg-slate-950/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                  value={categoryInput}
+                  onChange={(e) => setCategoryInput(e.target.value)}
+                  placeholder="Availability, Database..."
+                  className="h-9 w-full rounded-lg border border-border-subtle bg-canvas px-3 text-xs text-ink placeholder:text-ink-muted/75 transition-colors duration-150 focus:border-border-strong focus:outline-none focus:ring-2 focus:ring-accent/35"
                 />
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="submit"
-                  className="flex-1 cursor-pointer rounded-xl bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-100 transition-colors duration-200 hover:bg-slate-700"
-                >
-                  Apply Search
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetFilters}
-                  className="cursor-pointer rounded-xl border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 transition-colors duration-200 hover:bg-slate-800"
-                >
-                  Reset
-                </button>
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-              <div>
+              <div className="flex flex-col gap-1.5">
                 <label
-                  htmlFor="filter-app"
-                  className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-400"
+                  htmlFor="filter-created-from"
+                  className="text-xs font-medium text-ink-muted"
                 >
-                  Application
-                </label>
-                <select
-                  id="filter-app"
-                  value={applicationFilter}
-                  onChange={(e) => {
-                    setPage(1);
-                    setApplicationFilter(e.target.value);
-                  }}
-                  className="w-full cursor-pointer rounded-xl border border-slate-700 bg-slate-950/80 px-2.5 py-2 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
-                >
-                  <option value="">All Applications</option>
-                  {applications.map((app) => (
-                    <option key={app.id} value={app.id}>
-                      {app.name} ({app.environment})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="filter-status"
-                  className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-400"
-                >
-                  Status
-                </label>
-                <select
-                  id="filter-status"
-                  value={statusFilter}
-                  onChange={(e) => {
-                    setPage(1);
-                    setStatusFilter(e.target.value as IncidentStatus | "");
-                  }}
-                  className="w-full cursor-pointer rounded-xl border border-slate-700 bg-slate-950/80 px-2.5 py-2 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
-                >
-                  <option value="">All Statuses</option>
-                  {STATUSES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="filter-severity"
-                  className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-400"
-                >
-                  Severity
-                </label>
-                <select
-                  id="filter-severity"
-                  value={severityFilter}
-                  onChange={(e) => {
-                    setPage(1);
-                    setSeverityFilter(e.target.value as IncidentSeverity | "");
-                  }}
-                  className="w-full cursor-pointer rounded-xl border border-slate-700 bg-slate-950/80 px-2.5 py-2 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
-                >
-                  <option value="">All Severities</option>
-                  {SEVERITIES.map((sev) => (
-                    <option key={sev} value={sev}>
-                      {sev}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="filter-from"
-                  className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-400"
-                >
-                  Created From
+                  Created from
                 </label>
                 <input
-                  id="filter-from"
+                  id="filter-created-from"
                   type="date"
                   value={createdFrom}
                   onChange={(e) => {
-                    setPage(1);
                     setCreatedFrom(e.target.value);
+                    setPage(1);
                   }}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950/80 px-2.5 py-1.5 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+                  className="h-9 w-full rounded-lg border border-border-subtle bg-canvas px-3 text-xs text-ink transition-colors duration-150 focus:border-border-strong focus:outline-none focus:ring-2 focus:ring-accent/35"
                 />
               </div>
 
-              <div>
+              <div className="flex flex-col gap-1.5">
                 <label
-                  htmlFor="filter-to"
-                  className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-400"
+                  htmlFor="filter-created-to"
+                  className="text-xs font-medium text-ink-muted"
                 >
-                  Created To
+                  Created to
                 </label>
                 <input
-                  id="filter-to"
+                  id="filter-created-to"
                   type="date"
                   value={createdTo}
                   onChange={(e) => {
-                    setPage(1);
                     setCreatedTo(e.target.value);
+                    setPage(1);
                   }}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950/80 px-2.5 py-1.5 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+                  className="h-9 w-full rounded-lg border border-border-subtle bg-canvas px-3 text-xs text-ink transition-colors duration-150 focus:border-border-strong focus:outline-none focus:ring-2 focus:ring-accent/35"
                 />
               </div>
 
-              <div>
-                <label
-                  htmlFor="sort-incidents"
-                  className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-400"
-                >
-                  Sort
-                </label>
-                <select
-                  id="sort-incidents"
-                  value={`${sortBy}:${sortOrder}`}
-                  onChange={(e) => {
-                    const [col, ord] = e.target.value.split(":") as [
-                      "created_at" | "updated_at" | "severity" | "status" | "incident_number",
-                      "asc" | "desc",
-                    ];
+              <FilterDropdown
+                id="sort-incidents"
+                label="Sort order"
+                value={`${sortBy}:${sortOrder}`}
+                options={[
+                  { value: "created_at:desc", label: "Newest first" },
+                  { value: "created_at:asc", label: "Oldest first" },
+                  { value: "severity:desc", label: "Highest severity" },
+                  { value: "severity:asc", label: "Lowest severity" },
+                  { value: "status:asc", label: "Status (A-Z)" },
+                  {
+                    value: "incident_number:desc",
+                    label: "Incident # (Desc)",
+                  },
+                ]}
+                onChange={(val) => {
+                  const [col, ord] = val.split(":");
+                  if (
+                    col === "created_at" ||
+                    col === "updated_at" ||
+                    col === "severity" ||
+                    col === "status" ||
+                    col === "incident_number"
+                  ) {
                     setSortBy(col);
+                  }
+                  if (ord === "asc" || ord === "desc") {
                     setSortOrder(ord);
-                    setPage(1);
-                  }}
-                  className="w-full cursor-pointer rounded-xl border border-slate-700 bg-slate-950/80 px-2.5 py-2 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
-                >
-                  <option value="created_at:desc">Newest first</option>
-                  <option value="created_at:asc">Oldest first</option>
-                  <option value="severity:desc">Highest severity</option>
-                  <option value="severity:asc">Lowest severity</option>
-                  <option value="status:asc">Status (A-Z)</option>
-                  <option value="incident_number:desc">Incident # (Desc)</option>
-                </select>
-              </div>
+                  }
+                  setPage(1);
+                }}
+              />
             </div>
           </form>
-
-          <div className="mt-5 overflow-x-auto">
-            {isLoading ? (
-              <div className="flex items-center justify-center gap-2.5 py-12 text-sm text-slate-400">
-                <Loader2 className="h-4 w-4 animate-spin text-indigo-400" aria-hidden="true" />
-                <span>Loading incidents...</span>
-              </div>
-            ) : incidents.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 py-12 text-center">
-                <AlertOctagon className="h-8 w-8 text-slate-600" aria-hidden="true" />
-                <p className="mt-3 text-sm font-medium text-slate-200">
-                  No matching incidents
-                </p>
-                <p className="mt-1 text-xs text-slate-400">
-                  Try adjusting your search filters or report a new incident.
-                </p>
-              </div>
-            ) : (
-              <table className="w-full min-w-[820px] border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-800 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    <th className="px-3 py-3">Incident #</th>
-                    <th className="px-3 py-3">Title</th>
-                    <th className="px-3 py-3">Application</th>
-                    <th className="px-3 py-3">Severity</th>
-                    <th className="px-3 py-3">Status</th>
-                    <th className="px-3 py-3">Assigned Developer</th>
-                    <th className="px-3 py-3 text-right">Created</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/70">
-                  {incidents.map((inc) => (
-                    <tr
-                      key={inc.id}
-                      className="transition-colors duration-150 hover:bg-slate-800/30"
-                    >
-                      <td className="px-3 py-3.5 font-mono text-xs text-indigo-300">
-                        <Link
-                          href={`/dashboard/incidents/${inc.id}`}
-                          className="cursor-pointer hover:underline"
-                        >
-                          {inc.incident_number}
-                        </Link>
-                      </td>
-                      <td className="px-3 py-3.5">
-                        <Link
-                          href={`/dashboard/incidents/${inc.id}`}
-                          className="cursor-pointer font-semibold text-slate-100 transition-colors duration-150 hover:text-indigo-300"
-                        >
-                          {inc.title}
-                        </Link>
-                        <p className="mt-0.5 text-xs text-slate-400">
-                          {inc.category}
-                          {inc.service_name ? ` · ${inc.service_name}` : ""}
-                        </p>
-                      </td>
-                      <td className="px-3 py-3.5 text-xs text-slate-200">
-                        <Link
-                          href={`/dashboard/applications/${inc.application_id}`}
-                          className="cursor-pointer text-slate-300 hover:text-indigo-300"
-                        >
-                          {inc.application_name}
-                        </Link>
-                      </td>
-                      <td className="px-3 py-3.5">
-                        <SeverityBadge severity={inc.severity} />
-                      </td>
-                      <td className="px-3 py-3.5">
-                        <IncidentStatusBadge status={inc.status} />
-                      </td>
-                      <td className="px-3 py-3.5 text-xs text-slate-300">
-                        {inc.assignee ? (
-                          <span>{inc.assignee.full_name}</span>
-                        ) : (
-                          <span className="text-slate-500">Unassigned</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-3.5 text-right font-mono text-xs text-slate-400">
-                        {new Date(inc.created_at).toLocaleDateString()}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-
-          {total > 0 ? (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4 text-xs text-slate-400">
-              <span>
-                Showing page <strong className="text-slate-200">{page}</strong> of{" "}
-                <strong className="text-slate-200">{Math.max(totalPages, 1)}</strong>{" "}
-                ({total} {total === 1 ? "incident" : "incidents"})
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPage((prev) => Math.max(1, prev - 1))}
-                  disabled={page <= 1 || isLoading}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors duration-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Previous</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPage((prev) =>
-                      totalPages > 0 ? Math.min(totalPages, prev + 1) : prev
-                    )
-                  }
-                  disabled={page >= totalPages || isLoading}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors duration-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <span>Next</span>
-                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          ) : null}
         </section>
+
+        {errorMessage ? (
+          <ErrorState
+            title="Unable to load incidents"
+            message={errorMessage}
+            onRetry={() => void loadIncidents()}
+          />
+        ) : (
+          <section
+            aria-label="Incident Records"
+            className="space-y-4 rounded-xl border border-border-subtle bg-surface p-4 shadow-panel sm:p-5"
+          >
+            <DataTable
+              columns={columns}
+              rows={incidents}
+              getRowKey={(inc) => inc.id}
+              isLoading={isLoading}
+              minWidthClass="min-w-[860px]"
+              emptyState={
+                <EmptyState
+                  icon={AlertOctagon}
+                  title={
+                    hasActiveFilters
+                      ? "No incidents match your filters"
+                      : "No incidents recorded yet"
+                  }
+                  description={
+                    hasActiveFilters
+                      ? "Adjust or reset your active filters to view authorized incidents."
+                      : "Incidents reported against your authorized applications will appear in this queue."
+                  }
+                  action={
+                    hasActiveFilters ? (
+                      <button
+                        type="button"
+                        onClick={handleResetFilters}
+                        className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-elevated px-3.5 py-1.5 text-xs font-medium text-ink transition-colors duration-150 hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Reset Filters</span>
+                      </button>
+                    ) : canCreateIncident ? (
+                      <Link
+                        href="/dashboard/incidents/new"
+                        className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg bg-ink px-3.5 py-1.5 text-xs font-medium text-canvas shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors duration-150 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <Plus className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                        <span>Report first incident</span>
+                      </Link>
+                    ) : null
+                  }
+                />
+              }
+            />
+
+            <Pagination
+              page={page}
+              totalPages={totalPages}
+              totalItems={total}
+              itemLabel={total === 1 ? "incident" : "incidents"}
+              isLoading={isLoading}
+              onPageChange={setPage}
+            />
+          </section>
+        )}
       </div>
     </DashboardShell>
   );
@@ -533,9 +675,16 @@ export default function IncidentsPage() {
     <ProtectedRoute>
       <Suspense
         fallback={
-          <div className="flex min-h-screen items-center justify-center bg-slate-950">
-            <Loader2 className="h-5 w-5 animate-spin text-indigo-400" aria-hidden="true" />
-          </div>
+          <DashboardShell
+            breadcrumbs={[
+              { label: "Overview", href: "/dashboard" },
+              { label: "Incidents" },
+            ]}
+          >
+            <div className="rounded-xl border border-border-subtle bg-surface/80 p-8 text-center text-sm text-ink-muted">
+              Loading incidents queue...
+            </div>
+          </DashboardShell>
         }
       >
         <IncidentsListContent />

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { RefreshCw, CheckCircle2, AlertTriangle, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, RefreshCw, XCircle } from "lucide-react";
 import { fetchPublicBackendReadiness } from "@/lib/api";
 import type { BackendCheckResult } from "@/types/health";
 
@@ -32,88 +32,108 @@ export function SystemHealthPanel({
 
   return (
     <section
-      aria-label="Foundation Connectivity Status"
-      className="rounded-xl border border-slate-800 bg-slate-900/70 p-6 shadow-lg backdrop-blur"
+      id="connectivity"
+      aria-label="Platform Connectivity Status"
+      className="rounded-2xl border border-border-strong bg-surface p-5 shadow-panel sm:p-6"
     >
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
-        <div>
-          <h2 className="text-base font-semibold text-slate-100">
-            Foundation Connectivity
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-400">
-            Live verification against{" "}
-            <code className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-slate-300">
-              {publicApiUrl}/api/v1/health/ready
-            </code>
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border-subtle pb-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className={`h-2 w-2 rounded-full ${
+                isBackendReady && isDbConnected
+                  ? "bg-status-success"
+                  : check.reachable
+                    ? "bg-status-warning"
+                    : "bg-status-danger"
+              }`}
+            />
+            <h2 className="text-sm font-medium text-ink">System readiness</h2>
+          </div>
+          <p className="mt-1 truncate font-mono text-xs text-ink-muted">
+            {publicApiUrl}/api/v1/health/ready
           </p>
         </div>
         <button
           type="button"
           onClick={handleRefresh}
           disabled={isRefreshing}
-          className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-elevated px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors duration-150 hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-60"
         >
           <RefreshCw
             className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`}
+            strokeWidth={1.5}
+            aria-hidden="true"
           />
-          {isRefreshing ? "Checking..." : "Re-check"}
+          <span>{isRefreshing ? "Checking..." : "Re-check"}</span>
         </button>
       </div>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Frontend
-            </span>
-            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+      <div className="mt-4 divide-y divide-border-subtle rounded-lg border border-border-subtle bg-canvas/60">
+        <div className="flex items-center justify-between gap-4 px-4 py-3">
+          <div>
+            <p className="text-xs font-medium text-ink">Frontend shell</p>
+            <p className="font-mono text-[11px] text-ink-muted">GET /health</p>
           </div>
-          <p className="mt-2 text-sm font-semibold text-slate-100">Online</p>
-          <p className="mt-0.5 font-mono text-xs text-slate-400">GET /health</p>
+          <span className="inline-flex items-center gap-1.5 font-mono text-xs text-status-success">
+            <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+            <span>Online</span>
+          </span>
         </div>
 
-        <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Backend API
-            </span>
+        <div className="flex items-center justify-between gap-4 px-4 py-3">
+          <div>
+            <p className="text-xs font-medium text-ink">FastAPI backend</p>
+            <p className="font-mono text-[11px] text-ink-muted">
+              /api/v1/health/ready
+            </p>
+          </div>
+          <span
+            className={`inline-flex items-center gap-1.5 font-mono text-xs ${
+              isBackendReady
+                ? "text-status-success"
+                : check.reachable
+                  ? "text-status-warning"
+                  : "text-status-danger"
+            }`}
+          >
             {isBackendReady ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+              <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
             ) : check.reachable ? (
-              <AlertTriangle className="h-4 w-4 text-amber-400" />
+              <AlertTriangle className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
             ) : (
-              <XCircle className="h-4 w-4 text-rose-400" />
+              <XCircle className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
             )}
-          </div>
-          <p className="mt-2 text-sm font-semibold text-slate-100">
-            {isBackendReady
-              ? "Ready"
-              : check.reachable
-                ? "Degraded"
-                : "Unreachable"}
-          </p>
-          <p className="mt-0.5 font-mono text-xs text-slate-400">
-            /api/v1/health/ready
-          </p>
+            <span>
+              {isBackendReady
+                ? "Ready"
+                : check.reachable
+                  ? "Degraded"
+                  : "Unreachable"}
+            </span>
+          </span>
         </div>
 
-        <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              PostgreSQL
-            </span>
-            {isDbConnected ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-            ) : (
-              <XCircle className="h-4 w-4 text-rose-400" />
-            )}
+        <div className="flex items-center justify-between gap-4 px-4 py-3">
+          <div>
+            <p className="text-xs font-medium text-ink">PostgreSQL store</p>
+            <p className="font-mono text-[11px] text-ink-muted">
+              pgvector (pg17)
+            </p>
           </div>
-          <p className="mt-2 text-sm font-semibold text-slate-100">
-            {isDbConnected ? "Connected" : "Unavailable"}
-          </p>
-          <p className="mt-0.5 font-mono text-xs text-slate-400">
-            pgvector (pg17)
-          </p>
+          <span
+            className={`inline-flex items-center gap-1.5 font-mono text-xs ${
+              isDbConnected ? "text-status-success" : "text-status-danger"
+            }`}
+          >
+            {isDbConnected ? (
+              <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+            ) : (
+              <XCircle className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+            )}
+            <span>{isDbConnected ? "Connected" : "Unavailable"}</span>
+          </span>
         </div>
       </div>
     </section>

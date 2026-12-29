@@ -8,6 +8,28 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      colors: {
+        canvas: "var(--bg-canvas)",
+        surface: "var(--bg-surface)",
+        "surface-elevated": "var(--bg-surface-elevated)",
+        "border-subtle": "var(--border-subtle)",
+        "border-strong": "var(--border-strong)",
+        ink: "var(--text-primary)",
+        "ink-secondary": "var(--text-secondary)",
+        "ink-muted": "var(--text-muted)",
+        accent: "var(--accent-primary)",
+        "accent-hover": "var(--accent-hover)",
+        "status-success": "var(--status-success)",
+        "status-warning": "var(--status-warning)",
+        "status-danger": "var(--status-danger)",
+      },
+      boxShadow: {
+        panel: "inset 0 1px 0 rgba(255, 255, 255, 0.04)",
+        overlay: "0 16px 40px -12px rgba(0, 0, 0, 0.75)",
+      },
+      transitionTimingFunction: {
+        out: "var(--ease-out)",
+      },
       fontFamily: {
         sans: [
           "Inter",

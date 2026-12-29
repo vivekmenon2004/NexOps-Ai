@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { AuthProvider } from "@/context/AuthContext";
+import { ToastProvider } from "@/context/ToastContext";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "NexOps AI — IT Operations & Incident Management",
   description:
-    "AI-Powered IT Operations and Incident Management System with Role-Based Access Control.",
+    "Enterprise IT Operations, Application Reliability, and Incident Management Platform.",
 };
 
 export default function RootLayout({
@@ -15,8 +16,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-slate-950 font-sans text-slate-100 antialiased selection:bg-indigo-500/30 selection:text-indigo-200">
-        <AuthProvider>{children}</AuthProvider>
+      <body className="min-h-screen bg-canvas font-sans text-ink antialiased selection:bg-sky-500/30 selection:text-sky-100">
+        <AuthProvider>
+          <ToastProvider>{children}</ToastProvider>
+        </AuthProvider>
       </body>
     </html>
   );

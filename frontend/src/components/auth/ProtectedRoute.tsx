@@ -32,10 +32,10 @@ export function ProtectedRoute({
 
   if (isLoading || !isAuthenticated || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 px-6">
-        <div className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/70 px-5 py-3.5 text-sm text-slate-300">
+      <div className="flex min-h-screen items-center justify-center bg-canvas px-6">
+        <div className="flex items-center gap-3 rounded-xl border border-border-subtle bg-surface/90 px-5 py-3.5 text-sm text-ink-secondary shadow-panel">
           <Loader2
-            className="h-4 w-4 animate-spin text-indigo-400"
+            className="h-4 w-4 animate-spin text-accent"
             aria-hidden="true"
           />
           <span>Verifying session...</span>
@@ -46,7 +46,7 @@ export function ProtectedRoute({
 
   if (allowedRoles && !allowedRoles.includes(user.role)) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 px-6 py-12">
+      <div className="flex min-h-screen items-center justify-center bg-canvas px-6 py-12">
         <AccessDenied currentRole={user.role} requiredRoles={allowedRoles} />
       </div>
     );

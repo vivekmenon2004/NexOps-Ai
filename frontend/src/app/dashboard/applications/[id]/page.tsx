@@ -4,13 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
-  AlertCircle,
   AlertOctagon,
   ArrowLeft,
-  CheckCircle2,
   ExternalLink,
+  GitBranch,
   Layers,
-  Loader2,
   Pencil,
   Plus,
   PowerOff,
@@ -19,20 +17,28 @@ import {
   Users,
 } from "lucide-react";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
-import { RoleBadge } from "@/components/auth/RoleBadge";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { ApplicationFormModal } from "@/components/operations/ApplicationFormModal";
 import { ServiceFormModal } from "@/components/operations/ServiceFormModal";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ErrorState } from "@/components/ui/ErrorState";
+import { LoadingSkeleton } from "@/components/ui/LoadingSkeleton";
+import { SeverityBadge } from "@/components/ui/SeverityBadge";
 import {
+  AccountStatusBadge,
   EnvironmentBadge,
   HealthStatusBadge,
   IncidentStatusBadge,
   ServiceTypeBadge,
-  SeverityBadge,
-} from "@/components/operations/StatusBadges";
-import { ConfirmActionModal } from "@/components/users/ConfirmActionModal";
+  StatusBadge,
+} from "@/components/ui/StatusBadge";
+import { UserAvatar } from "@/components/ui/UserAvatar";
 import { useAuth } from "@/context/AuthContext";
+import { useToast } from "@/context/ToastContext";
 import { ApiRequestError, fetchUsers } from "@/lib/auth-api";
+import { formatDate, formatDateTime } from "@/lib/formatters";
 import {
   assignUserToApplication,
   deactivateService,
@@ -53,14 +59,17 @@ import type {
 } from "@/types/operations";
 
 const HEALTH_STATUSES: HealthStatus[] = ["Healthy", "Degraded", "Down"];
+type DetailTab = "services" | "assignments" | "incidents";
 
 function ApplicationDetailContent() {
   const params = useParams<{ id: string }>();
   const applicationId = params.id;
   const { token, user } = useAuth();
+  const { showToast } = useToast();
 
   const isAdmin = user?.role === "Administrator";
-  const canWrite = user?.role === "Administrator" || user?.role === "Developer";
+  const canWrite =
+    user?.role === "Administrator" || user?.role === "Developer";
 
   const [application, setApplication] = useState<Application | null>(null);
   const [assignments, setAssignments] = useState<ApplicationAssignment[]>([]);
@@ -68,16 +77,19 @@ function ApplicationDetailContent() {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [availableUsers, setAvailableUsers] = useState<UserProfile[]>([]);
 
+  const [activeTab, setActiveTab] = useState<DetailTab>("services");
   const [selectedUserId, setSelectedUserId] = useState("");
   const [isAssigning, setIsAssigning] = useState(false);
 
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
   const [editAppOpen, setEditAppOpen] = useState(false);
-  const [serviceModalMode, setServiceModalMode] = useState<"create" | "edit" | null>(null);
-  const [editingService, setEditingService] = useState<ApplicationService | null>(null);
+  const [serviceModalMode, setServiceModalMode] = useState<
+    "create" | "edit" | null
+  >(null);
+  const [editingService, setEditingService] =
+    useState<ApplicationService | null>(null);
 
   const [removingAssignment, setRemovingAssignment] =
     useState<ApplicationAssignment | null>(null);
@@ -97,7 +109,7 @@ function ApplicationDetailContent() {
         fetchIncidents(token, {
           applicationId,
           page: 1,
-          pageSize: 10,
+          pageSize: 15,
           sortBy: "created_at",
           sortOrder: "desc",
         }),
@@ -111,7 +123,8 @@ function ApplicationDetailContent() {
         const usersResp = await fetchUsers(token, { page: 1, pageSize: 100 });
         setAvailableUsers(
           usersResp.items.filter(
-            (u) => u.is_active && (u.role === "Developer" || u.role === "Viewer")
+            (u) =>
+              u.is_active && (u.role === "Developer" || u.role === "Viewer")
           )
         );
       }
@@ -132,8 +145,6 @@ function ApplicationDetailContent() {
 
   async function handleHealthChange(nextHealth: HealthStatus) {
     if (!token || !application) return;
-    setErrorMessage(null);
-    setFeedbackMessage(null);
     try {
       const updated = await updateApplicationHealth(
         token,
@@ -141,12 +152,13 @@ function ApplicationDetailContent() {
         nextHealth
       );
       setApplication(updated);
-      setFeedbackMessage(`Updated health status to ${updated.health_status}.`);
+      showToast(`Health status updated to ${updated.health_status}.`, "success");
     } catch (error) {
-      setErrorMessage(
+      showToast(
         error instanceof ApiRequestError
           ? error.message
-          : "Failed to update application health status."
+          : "Failed to update application health status.",
+        "error"
       );
     }
   }
@@ -155,8 +167,6 @@ function ApplicationDetailContent() {
     event.preventDefault();
     if (!token || !application || !selectedUserId) return;
     setIsAssigning(true);
-    setErrorMessage(null);
-    setFeedbackMessage(null);
     try {
       const created = await assignUserToApplication(
         token,
@@ -165,12 +175,16 @@ function ApplicationDetailContent() {
       );
       setAssignments((prev) => [created, ...prev]);
       setSelectedUserId("");
-      setFeedbackMessage(`Assigned ${created.user_full_name} to ${application.name}.`);
+      showToast(
+        `Assigned ${created.user_full_name} to ${application.name}.`,
+        "success"
+      );
     } catch (error) {
-      setErrorMessage(
+      showToast(
         error instanceof ApiRequestError
           ? error.message
-          : "Unable to assign user."
+          : "Unable to assign user.",
+        "error"
       );
     } finally {
       setIsAssigning(false);
@@ -180,9 +194,6 @@ function ApplicationDetailContent() {
   async function handleConfirmModalAction() {
     if (!token || !application) return;
     setIsConfirmSubmitting(true);
-    setErrorMessage(null);
-    setFeedbackMessage(null);
-
     try {
       if (removingAssignment) {
         await removeUserFromApplication(
@@ -193,8 +204,9 @@ function ApplicationDetailContent() {
         setAssignments((prev) =>
           prev.filter((a) => a.id !== removingAssignment.id)
         );
-        setFeedbackMessage(
-          `Removed ${removingAssignment.user_full_name} from ${application.name}.`
+        showToast(
+          `Removed ${removingAssignment.user_full_name} from ${application.name}.`,
+          "success"
         );
         setRemovingAssignment(null);
       } else if (deactivatingService) {
@@ -202,16 +214,17 @@ function ApplicationDetailContent() {
         setServices((prev) =>
           prev.map((s) => (s.id === updated.id ? updated : s))
         );
-        setFeedbackMessage(`Deactivated service "${updated.name}".`);
+        showToast(`Deactivated service "${updated.name}".`, "success");
         setDeactivatingService(null);
       }
     } catch (error) {
       setRemovingAssignment(null);
       setDeactivatingService(null);
-      setErrorMessage(
+      showToast(
         error instanceof ApiRequestError
           ? error.message
-          : "Action failed. Please try again."
+          : "Action failed. Please try again.",
+        "error"
       );
     } finally {
       setIsConfirmSubmitting(false);
@@ -223,13 +236,93 @@ function ApplicationDetailContent() {
     (u) => !assignedUserIds.has(u.id)
   );
 
+  const incidentColumns: DataTableColumn<Incident>[] = [
+    {
+      key: "number",
+      header: "Incident",
+      render: (inc) => (
+        <Link
+          href={`/dashboard/incidents/${inc.id}`}
+          className="cursor-pointer font-mono text-xs font-medium text-accent hover:underline"
+        >
+          {inc.incident_number}
+        </Link>
+      ),
+    },
+    {
+      key: "title",
+      header: "Title",
+      render: (inc) => (
+        <div className="min-w-0">
+          <Link
+            href={`/dashboard/incidents/${inc.id}`}
+            className="line-clamp-1 cursor-pointer font-medium text-ink hover:text-accent"
+          >
+            {inc.title}
+          </Link>
+          <p className="text-xs text-ink-muted">
+            {inc.category}
+            {inc.service_name ? ` · ${inc.service_name}` : ""}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "severity",
+      header: "Severity",
+      render: (inc) => <SeverityBadge severity={inc.severity} />,
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (inc) => <IncidentStatusBadge status={inc.status} />,
+    },
+    {
+      key: "created",
+      header: "Reported",
+      align: "right",
+      render: (inc) => (
+        <span className="font-mono text-xs text-ink-muted">
+          {formatDate(inc.created_at)}
+        </span>
+      ),
+    },
+  ];
+
+  const tabs: { id: DetailTab; label: string; count: number; icon: typeof Layers }[] = [
+    {
+      id: "services",
+      label: "Services",
+      count: services.length,
+      icon: Layers,
+    },
+    {
+      id: "assignments",
+      label: "Assigned Users",
+      count: assignments.length,
+      icon: Users,
+    },
+    {
+      id: "incidents",
+      label: "Related Incidents",
+      count: incidents.length,
+      icon: AlertOctagon,
+    },
+  ];
+
   return (
-    <DashboardShell>
+    <DashboardShell
+      breadcrumbs={[
+        { label: "Overview", href: "/dashboard" },
+        { label: "Applications", href: "/dashboard/applications" },
+        { label: application?.name ?? "Application Details" },
+      ]}
+    >
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <Link
             href="/dashboard/applications"
-            className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-400 transition-colors duration-200 hover:text-slate-200"
+            className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-ink-muted transition-colors duration-150 hover:text-ink"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Back to Applications</span>
@@ -238,60 +331,37 @@ function ApplicationDetailContent() {
           {application && canWrite && application.is_active ? (
             <Link
               href={`/dashboard/incidents/new?applicationId=${encodeURIComponent(application.id)}`}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition-colors duration-200 hover:bg-indigo-500"
+              className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 rounded-lg bg-ink px-4 py-1.5 text-xs font-medium text-canvas shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors duration-150 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
-              <AlertOctagon className="h-4 w-4" aria-hidden="true" />
-              <span>Report Incident</span>
+              <AlertOctagon className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+              <span>Report incident</span>
             </Link>
           ) : null}
         </div>
 
-        {feedbackMessage ? (
-          <div
-            role="status"
-            className="flex items-start gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-200"
-          >
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
-            <span>{feedbackMessage}</span>
-          </div>
-        ) : null}
-
         {errorMessage ? (
-          <div
-            role="alert"
-            className="flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-200"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-            <span>{errorMessage}</span>
-          </div>
+          <ErrorState message={errorMessage} onRetry={() => void loadAll()} />
         ) : null}
 
         {isLoading ? (
-          <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-slate-800 bg-slate-900/70 py-16 text-sm text-slate-400">
-            <Loader2 className="h-4 w-4 animate-spin text-indigo-400" aria-hidden="true" />
-            <span>Loading application details...</span>
-          </div>
+          <LoadingSkeleton variant="panel" />
         ) : application ? (
           <>
             <section
               aria-label="Application Overview"
-              className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-lg"
+              className="rounded-xl border border-border-subtle bg-surface p-5 shadow-panel sm:p-6"
             >
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-5">
-                <div>
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border-subtle pb-5">
+                <div className="min-w-0 flex-1 space-y-2">
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-50">
+                    <h1 className="text-2xl font-medium tracking-[-0.02em] text-ink">
                       {application.name}
                     </h1>
                     <EnvironmentBadge environment={application.environment} />
                     <HealthStatusBadge status={application.health_status} />
-                    {!application.is_active ? (
-                      <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 text-xs text-slate-400">
-                        Inactive
-                      </span>
-                    ) : null}
+                    <AccountStatusBadge isActive={application.is_active} />
                   </div>
-                  <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-300">
+                  <p className="max-w-3xl text-sm leading-relaxed text-ink-secondary">
                     {application.description}
                   </p>
                 </div>
@@ -307,7 +377,7 @@ function ApplicationDetailContent() {
                       onChange={(e) =>
                         void handleHealthChange(e.target.value as HealthStatus)
                       }
-                      className="cursor-pointer rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-200 focus:border-indigo-500 focus:outline-none"
+                      className="h-9 cursor-pointer rounded-lg border border-border-subtle bg-canvas px-3 text-xs font-medium text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-sky-500/25"
                     >
                       {HEALTH_STATUSES.map((st) => (
                         <option key={st} value={st}>
@@ -319,7 +389,7 @@ function ApplicationDetailContent() {
                     <button
                       type="button"
                       onClick={() => setEditAppOpen(true)}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 transition-colors duration-200 hover:bg-slate-700"
+                      className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-elevated px-3.5 text-xs font-medium text-ink-secondary transition-colors duration-150 hover:border-border-strong hover:text-ink"
                     >
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Edit</span>
@@ -328,276 +398,331 @@ function ApplicationDetailContent() {
                 ) : null}
               </div>
 
-              <dl className="mt-4 grid gap-4 text-xs sm:grid-cols-3">
-                <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-3.5">
-                  <dt className="text-slate-400">Owner / Team</dt>
-                  <dd className="mt-1 text-sm font-medium text-slate-100">
+              <dl className="mt-5 grid gap-4 text-xs sm:grid-cols-3">
+                <div className="rounded-lg border border-border-subtle bg-canvas/55 p-3.5">
+                  <dt className="text-ink-muted">Owner / Team</dt>
+                  <dd className="mt-1 text-sm font-medium text-ink">
                     {application.owner}
                   </dd>
                 </div>
-                <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-3.5">
-                  <dt className="text-slate-400">Repository URL</dt>
-                  <dd className="mt-1 truncate text-sm text-slate-200">
+
+                <div className="rounded-lg border border-border-subtle bg-canvas/55 p-3.5">
+                  <dt className="text-ink-muted">Repository Details</dt>
+                  <dd className="mt-1 truncate text-sm">
                     {application.repository_url ? (
                       <a
                         href={application.repository_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex cursor-pointer items-center gap-1 text-indigo-300 hover:text-indigo-200"
+                        className="inline-flex cursor-pointer items-center gap-1.5 font-mono text-xs text-accent hover:underline"
                       >
-                        <span className="truncate">{application.repository_url}</span>
-                        <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <GitBranch
+                          className="h-3.5 w-3.5 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">
+                          {application.repository_url}
+                        </span>
+                        <ExternalLink
+                          className="h-3 w-3 shrink-0"
+                          aria-hidden="true"
+                        />
                       </a>
                     ) : (
-                      <span className="text-slate-500">Not configured</span>
+                      <span className="text-xs text-ink-muted">
+                        No repository URL linked
+                      </span>
                     )}
                   </dd>
                 </div>
-                <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-3.5">
-                  <dt className="text-slate-400">Last Updated</dt>
-                  <dd className="mt-1 font-mono text-sm text-slate-200">
-                    {new Date(application.updated_at).toLocaleString()}
+
+                <div className="rounded-lg border border-border-subtle bg-canvas/55 p-3.5">
+                  <dt className="text-ink-muted">Last Updated</dt>
+                  <dd className="mt-1 font-mono text-xs text-ink-secondary">
+                    {formatDateTime(application.updated_at)}
                   </dd>
                 </div>
               </dl>
             </section>
 
-            <div className="grid gap-6 lg:grid-cols-2">
-              <section
-                aria-label="Registered Services"
-                className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-lg"
+            <section
+              aria-label="Application Details Sections"
+              className="rounded-xl border border-border-subtle bg-surface shadow-panel"
+            >
+              <div
+                role="tablist"
+                aria-label="Application detail sections"
+                className="flex flex-wrap gap-1 border-b border-border-subtle px-4 pt-3 sm:px-6"
               >
-                <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-                  <div className="flex items-center gap-2">
-                    <Layers className="h-4 w-4 text-indigo-400" aria-hidden="true" />
-                    <h2 className="text-base font-semibold text-slate-100">
-                      Registered Services ({services.length})
-                    </h2>
-                  </div>
-
-                  {canWrite && application.is_active ? (
+                {tabs.map((tab) => {
+                  const Icon = tab.icon;
+                  const selected = activeTab === tab.id;
+                  return (
                     <button
+                      key={tab.id}
                       type="button"
-                      onClick={() => {
-                        setEditingService(null);
-                        setServiceModalMode("create");
-                      }}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors duration-200 hover:bg-indigo-500"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`inline-flex cursor-pointer items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                        selected
+                          ? "border-accent text-ink"
+                          : "border-transparent text-ink-muted hover:text-ink"
+                      }`}
                     >
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Add Service</span>
+                      <Icon className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                      <span>{tab.label}</span>
+                      <span className="font-mono text-[11px] text-ink-muted">
+                        {tab.count}
+                      </span>
                     </button>
-                  ) : null}
-                </div>
+                  );
+                })}
+              </div>
 
-                {services.length === 0 ? (
-                  <p className="py-8 text-center text-xs text-slate-400">
-                    No services registered under this application yet.
-                  </p>
-                ) : (
-                  <div className="mt-4 space-y-3">
-                    {services.map((svc) => (
-                      <div
-                        key={svc.id}
-                        className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-semibold text-slate-100">
-                                {svc.name}
-                              </span>
-                              <ServiceTypeBadge serviceType={svc.service_type} />
-                              <HealthStatusBadge status={svc.health_status} />
-                              {!svc.is_active ? (
-                                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
-                                  Inactive
-                                </span>
+              <div className="p-5 sm:p-6">
+                {activeTab === "services" ? (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h2 className="text-sm font-semibold text-ink">
+                          Registered Services
+                        </h2>
+                        <p className="text-xs text-ink-muted">
+                          Manual health statuses and service endpoints for{" "}
+                          {application.name}.
+                        </p>
+                      </div>
+
+                      {canWrite && application.is_active ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingService(null);
+                            setServiceModalMode("create");
+                          }}
+                          className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg bg-ink px-3.5 py-1.5 text-xs font-medium text-canvas shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors duration-150 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          <Plus className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                          <span>Add service</span>
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {services.length === 0 ? (
+                      <EmptyState
+                        icon={Layers}
+                        title="No services registered"
+                        description="Add API, Backend, Frontend, Database, or Worker services belonging to this application."
+                      />
+                    ) : (
+                      <div className="grid gap-3 md:grid-cols-2">
+                        {services.map((svc) => (
+                          <div
+                            key={svc.id}
+                            className="flex flex-col justify-between rounded-xl border border-border-subtle bg-canvas/55 p-4"
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0 space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-semibold text-ink">
+                                    {svc.name}
+                                  </span>
+                                  <ServiceTypeBadge
+                                    serviceType={svc.service_type}
+                                  />
+                                  <HealthStatusBadge
+                                    status={svc.health_status}
+                                  />
+                                  {!svc.is_active ? (
+                                    <AccountStatusBadge isActive={false} />
+                                  ) : null}
+                                </div>
+                                <p className="text-xs leading-relaxed text-ink-muted">
+                                  {svc.description}
+                                </p>
+                              </div>
+
+                              {canWrite &&
+                              svc.is_active &&
+                              application.is_active ? (
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingService(svc);
+                                      setServiceModalMode("edit");
+                                    }}
+                                    aria-label={`Edit service ${svc.name}`}
+                                    className="cursor-pointer rounded-lg border border-border-subtle bg-surface-elevated p-2 text-ink-secondary transition-colors duration-150 hover:border-border-strong hover:text-ink"
+                                  >
+                                    <Pencil
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeactivatingService(svc)}
+                                    aria-label={`Deactivate service ${svc.name}`}
+                                    className="cursor-pointer rounded-lg border border-rose-500/30 bg-rose-500/10 p-2 text-rose-300 transition-colors duration-150 hover:bg-rose-500/20"
+                                  >
+                                    <PowerOff
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                </div>
                               ) : null}
                             </div>
-                            <p className="mt-1 text-xs text-slate-400">
-                              {svc.description}
-                            </p>
+
                             {svc.endpoint_url ? (
-                              <p className="mt-1 font-mono text-[11px] text-indigo-300">
+                              <p className="mt-3 truncate border-t border-border-subtle pt-2.5 font-mono text-[11px] text-accent">
                                 {svc.endpoint_url}
                               </p>
                             ) : null}
                           </div>
-
-                          {canWrite && svc.is_active && application.is_active ? (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingService(svc);
-                                  setServiceModalMode("edit");
-                                }}
-                                aria-label={`Edit service ${svc.name}`}
-                                className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-300 hover:bg-slate-700"
-                              >
-                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeactivatingService(svc)}
-                                aria-label={`Deactivate service ${svc.name}`}
-                                className="cursor-pointer rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20"
-                              >
-                                <PowerOff className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                            </div>
-                          ) : null}
-                        </div>
+                        ))}
                       </div>
-                    ))}
+                    )}
                   </div>
-                )}
-              </section>
-
-              <section
-                aria-label="Assigned Team Members"
-                className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-lg"
-              >
-                <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-                  <div className="flex items-center gap-2">
-                    <Users className="h-4 w-4 text-indigo-400" aria-hidden="true" />
-                    <h2 className="text-base font-semibold text-slate-100">
-                      Assigned Users ({assignments.length})
-                    </h2>
-                  </div>
-                </div>
-
-                {isAdmin && application.is_active ? (
-                  <form
-                    onSubmit={handleAssignUser}
-                    className="mt-4 flex flex-col gap-2 sm:flex-row"
-                  >
-                    <label htmlFor="assign-user-select" className="sr-only">
-                      Select user to assign
-                    </label>
-                    <select
-                      id="assign-user-select"
-                      value={selectedUserId}
-                      onChange={(e) => setSelectedUserId(e.target.value)}
-                      className="flex-1 cursor-pointer rounded-xl border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
-                    >
-                      <option value="">
-                        {unassignedCandidates.length === 0
-                          ? "No unassigned active Developers/Viewers"
-                          : "Select active Developer or Viewer..."}
-                      </option>
-                      {unassignedCandidates.map((candidate) => (
-                        <option key={candidate.id} value={candidate.id}>
-                          {candidate.full_name} ({candidate.role}) — {candidate.email}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="submit"
-                      disabled={!selectedUserId || isAssigning}
-                      className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors duration-200 hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{isAssigning ? "Assigning..." : "Assign"}</span>
-                    </button>
-                  </form>
                 ) : null}
 
-                {assignments.length === 0 ? (
-                  <p className="py-8 text-center text-xs text-slate-400">
-                    No Developers or Viewers are currently assigned to this application.
-                  </p>
-                ) : (
-                  <div className="mt-4 space-y-2.5">
-                    {assignments.map((assignment) => (
-                      <div
-                        key={assignment.id}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3"
+                {activeTab === "assignments" ? (
+                  <div className="space-y-4">
+                    <div>
+                      <h2 className="text-sm font-semibold text-ink">
+                        Assigned Team Members
+                      </h2>
+                      <p className="text-xs text-ink-muted">
+                        Active Developers and Viewers authorized to access this
+                        application.
+                      </p>
+                    </div>
+
+                    {isAdmin && application.is_active ? (
+                      <form
+                        onSubmit={handleAssignUser}
+                        className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-canvas/55 p-3.5 sm:flex-row"
                       >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-medium text-slate-100">
-                              {assignment.user_full_name}
-                            </span>
-                            <RoleBadge role={assignment.user_role} />
-                          </div>
-                          <p className="font-mono text-xs text-slate-400">
-                            {assignment.user_email}
-                          </p>
-                        </div>
-
-                        {isAdmin ? (
-                          <button
-                            type="button"
-                            onClick={() => setRemovingAssignment(assignment)}
-                            aria-label={`Remove ${assignment.user_full_name}`}
-                            className="cursor-pointer rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 transition-colors duration-200 hover:bg-rose-500/20"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            </div>
-
-            <section
-              aria-label="Related Incidents"
-              className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-lg"
-            >
-              <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-                <div className="flex items-center gap-2">
-                  <AlertOctagon className="h-4 w-4 text-indigo-400" aria-hidden="true" />
-                  <h2 className="text-base font-semibold text-slate-100">
-                    Recent Related Incidents
-                  </h2>
-                </div>
-                <Link
-                  href={`/dashboard/incidents?applicationId=${encodeURIComponent(application.id)}`}
-                  className="cursor-pointer text-xs font-medium text-indigo-300 hover:text-indigo-200"
-                >
-                  View all in Incidents →
-                </Link>
-              </div>
-
-              {incidents.length === 0 ? (
-                <p className="py-8 text-center text-xs text-slate-400">
-                  No incidents recorded for this application yet.
-                </p>
-              ) : (
-                <div className="mt-4 divide-y divide-slate-800/70">
-                  {incidents.map((inc) => (
-                    <div
-                      key={inc.id}
-                      className="flex flex-wrap items-center justify-between gap-3 py-3"
-                    >
-                      <div>
-                        <Link
-                          href={`/dashboard/incidents/${inc.id}`}
-                          className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-indigo-300 hover:text-indigo-200"
+                        <label
+                          htmlFor="assign-user-select"
+                          className="sr-only"
                         >
-                          <span className="font-mono text-xs text-slate-400">
-                            {inc.incident_number}
-                          </span>
-                          <span>{inc.title}</span>
-                        </Link>
-                        <p className="mt-0.5 text-xs text-slate-400">
-                          {inc.category} ·{" "}
-                          {inc.service_name ? `${inc.service_name} · ` : ""}
-                          Reported {new Date(inc.created_at).toLocaleDateString()}
+                          Select user to assign
+                        </label>
+                        <select
+                          id="assign-user-select"
+                          value={selectedUserId}
+                          onChange={(e) => setSelectedUserId(e.target.value)}
+                          className="h-10 flex-1 cursor-pointer rounded-lg border border-border-subtle bg-surface px-3 text-xs text-ink focus:border-accent focus:outline-none"
+                        >
+                          <option value="">
+                            {unassignedCandidates.length === 0
+                              ? "No unassigned active Developers or Viewers"
+                              : "Select active Developer or Viewer to assign..."}
+                          </option>
+                          {unassignedCandidates.map((candidate) => (
+                            <option key={candidate.id} value={candidate.id}>
+                              {candidate.full_name} ({candidate.role}) —{" "}
+                              {candidate.email}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="submit"
+                          disabled={!selectedUserId || isAssigning}
+                          className="inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-ink px-4 text-xs font-medium text-canvas shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors duration-150 hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{isAssigning ? "Assigning..." : "Assign"}</span>
+                        </button>
+                      </form>
+                    ) : null}
+
+                    {assignments.length === 0 ? (
+                      <EmptyState
+                        icon={Users}
+                        title="No users assigned"
+                        description="Administrators always have access; assign active Developers and Viewers to grant workspace visibility."
+                      />
+                    ) : (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {assignments.map((assignment) => (
+                          <div
+                            key={assignment.id}
+                            className="flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-canvas/55 px-4 py-3"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <UserAvatar
+                                name={assignment.user_full_name}
+                                role={assignment.user_role}
+                                size="md"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="truncate text-sm font-medium text-ink">
+                                    {assignment.user_full_name}
+                                  </span>
+                                  <StatusBadge role={assignment.user_role} />
+                                </div>
+                                <p className="truncate font-mono text-xs text-ink-muted">
+                                  {assignment.user_email}
+                                </p>
+                              </div>
+                            </div>
+
+                            {isAdmin ? (
+                              <button
+                                type="button"
+                                onClick={() => setRemovingAssignment(assignment)}
+                                aria-label={`Remove ${assignment.user_full_name}`}
+                                className="shrink-0 cursor-pointer rounded-lg border border-rose-500/30 bg-rose-500/10 p-2 text-rose-300 transition-colors duration-150 hover:bg-rose-500/20"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            ) : null}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+
+                {activeTab === "incidents" ? (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h2 className="text-sm font-semibold text-ink">
+                          Related Incidents
+                        </h2>
+                        <p className="text-xs text-ink-muted">
+                          Most recent incidents linked to {application.name}.
                         </p>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <SeverityBadge severity={inc.severity} />
-                        <IncidentStatusBadge status={inc.status} />
-                      </div>
+                      <Link
+                        href={`/dashboard/incidents?applicationId=${encodeURIComponent(application.id)}`}
+                        className="cursor-pointer text-xs font-medium text-ink-secondary hover:text-ink"
+                      >
+                        Open filtered queue →
+                      </Link>
                     </div>
-                  ))}
-                </div>
-              )}
+
+                    <DataTable
+                      columns={incidentColumns}
+                      rows={incidents}
+                      getRowKey={(inc) => inc.id}
+                      emptyState={
+                        <EmptyState
+                          icon={AlertOctagon}
+                          title="No incidents for this application"
+                          description="Incidents reported against this application will appear here."
+                        />
+                      }
+                    />
+                  </div>
+                ) : null}
+              </div>
             </section>
           </>
         ) : null}
@@ -614,7 +739,7 @@ function ApplicationDetailContent() {
           onSuccess={(updated) => {
             setEditAppOpen(false);
             setApplication(updated);
-            setFeedbackMessage(`Updated "${updated.name}".`);
+            showToast(`Updated "${updated.name}".`, "success");
           }}
         />
       ) : null}
@@ -629,17 +754,18 @@ function ApplicationDetailContent() {
           onClose={() => setServiceModalMode(null)}
           onSuccess={(saved) => {
             setServiceModalMode(null);
-            setFeedbackMessage(
+            showToast(
               serviceModalMode === "create"
                 ? `Added service "${saved.name}".`
-                : `Updated service "${saved.name}".`
+                : `Updated service "${saved.name}".`,
+              "success"
             );
             void loadAll();
           }}
         />
       ) : null}
 
-      <ConfirmActionModal
+      <ConfirmDialog
         open={removingAssignment !== null || deactivatingService !== null}
         title={
           removingAssignment
@@ -650,7 +776,7 @@ function ApplicationDetailContent() {
           removingAssignment
             ? `Remove ${removingAssignment.user_full_name} (${removingAssignment.user_email}) from this application? They will immediately lose access to this application and its incidents.`
             : deactivatingService
-              ? `Soft-deactivate service "${deactivatingService.name}"? Existing incidents remain linked, but new incidents cannot reference an inactive service.`
+              ? `Soft-deactivate service "${deactivatingService.name}"? Existing incidents remain linked, while new incidents cannot reference an inactive service.`
               : ""
         }
         confirmLabel={

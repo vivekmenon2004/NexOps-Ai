@@ -1,41 +1,62 @@
+import Link from "next/link";
 import {
-  Activity,
-  Database,
+  AlertOctagon,
+  ArrowRight,
+  Boxes,
   FileSearch,
   Layers,
-  ShieldAlert,
+  ShieldCheck,
   Terminal,
 } from "lucide-react";
 import { HomeHeaderActions } from "@/components/auth/HomeHeaderActions";
+import { NexOpsBrand } from "@/components/auth/NexOpsBrand";
 import { SystemHealthPanel } from "@/components/SystemHealthPanel";
 import { fetchServerBackendReadiness } from "@/lib/api";
 import { getPublicApiBaseUrl } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
 
-const PLANNED_CAPABILITIES = [
+const PLATFORM_CAPABILITIES = [
   {
-    title: "Failure Investigation",
+    title: "Application & service catalog",
     description:
-      "Structured root-cause workflows for application outages and service degradations.",
-    icon: ShieldAlert,
+      "Track managed applications, environment boundaries, service dependencies, and user assignments.",
+    status: "Active",
+    icon: Boxes,
   },
   {
-    title: "Technical Log Analysis",
+    title: "Incident lifecycle control",
     description:
-      "Automated parsing and correlation across distributed application and infrastructure logs.",
+      "Enforce structured triage from Open through Investigating, Resolved, and Closed with immutable history.",
+    status: "Active",
+    icon: AlertOctagon,
+  },
+  {
+    title: "Role-based access control",
+    description:
+      "Object-level enforcement across Administrator, Developer, and Viewer workspaces with Bearer JWT.",
+    status: "Active",
+    icon: ShieldCheck,
+  },
+  {
+    title: "Diagnostic log vault",
+    description:
+      "Upload and retrieve plain-text .log and .txt incident attachments with strict size and path guards.",
+    status: "Active",
     icon: Terminal,
   },
   {
-    title: "RAG Knowledge Retrieval",
+    title: "Knowledge base retrieval",
     description:
-      "Semantic runbook and postmortem retrieval backed by PostgreSQL pgvector.",
+      "Semantic runbook and postmortem indexing backed by PostgreSQL pgvector.",
+    status: "Planned",
     icon: FileSearch,
   },
   {
-    title: "MCP Tool Integrations",
+    title: "AI investigation & MCP",
     description:
-      "Standardised Model Context Protocol connectors for external observability and ticketing.",
+      "Root-cause correlation and Model Context Protocol connectors across services.",
+    status: "Planned",
     icon: Layers,
   },
 ] as const;
@@ -45,82 +66,95 @@ export default async function HomePage() {
   const publicApiUrl = getPublicApiBaseUrl();
 
   return (
-    <div className="relative flex min-h-screen flex-col justify-between bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-indigo-950/30 via-slate-950 to-slate-950">
-      <header className="border-b border-slate-800/80 bg-slate-950/80 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-indigo-500/40 bg-indigo-500/15 text-indigo-400">
-              <Activity className="h-5 w-5" />
-            </div>
-            <div>
-              <span className="text-base font-semibold tracking-tight text-slate-100">
-                NexOps AI
-              </span>
-              <span className="ml-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
-                Under Development
-              </span>
-            </div>
-          </div>
-          <div className="flex items-center gap-4">
-            <span className="hidden font-mono text-xs text-slate-400 md:inline">
-              Phase 2 · Auth &amp; RBAC
-            </span>
-            <HomeHeaderActions />
-          </div>
+    <div className="flex min-h-screen flex-col justify-between bg-canvas">
+      <header className="sticky top-0 z-30 border-b border-border-subtle bg-surface/95">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+          <NexOpsBrand href="/" subtitle="IT operations control plane" />
+          <HomeHeaderActions />
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-12">
-        <div className="max-w-3xl">
-          <p className="inline-flex items-center gap-2 rounded-full border border-slate-800 bg-slate-900/80 px-3 py-1 text-xs font-medium text-indigo-300">
-            <Database className="h-3.5 w-3.5" />
-            AI-Powered IT Operations &amp; Incident Management
-          </p>
-          <h1 className="mt-5 text-3xl font-bold tracking-tight text-slate-50 sm:text-4xl">
-            NexOps AI Platform Foundation
-          </h1>
-          <p className="mt-4 text-base leading-relaxed text-slate-300">
-            This environment is currently running the initial engineering
-            foundation for NexOps AI. Core infrastructure—Next.js App Router,
-            FastAPI backend, PostgreSQL 17 with{" "}
-            <code className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-sm text-indigo-300">
-              pgvector
-            </code>
-            , and Docker Compose orchestration—is active. Operational modules
-            will be delivered in upcoming phases.
-          </p>
-        </div>
-
-        <div className="mt-10">
-          <SystemHealthPanel
-            initialCheck={initialCheck}
-            publicApiUrl={publicApiUrl}
-          />
-        </div>
-
-        <section aria-label="Planned Capabilities" className="mt-12">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
-              Planned Platform Modules (Upcoming Phases)
-            </h2>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-12 sm:px-6 lg:py-20">
+        <section
+          aria-label="Operations Overview Hero"
+          className="grid gap-10 lg:grid-cols-12 lg:items-center"
+        >
+          <div className="space-y-6 lg:col-span-6">
+            <h1 className="text-3xl font-medium leading-[1.08] tracking-[-0.025em] text-ink sm:text-5xl">
+              Incident control for engineering operations
+            </h1>
+            <p className="max-w-lg text-sm leading-relaxed text-ink-secondary sm:text-base">
+              NexOps AI unifies application ownership, service topology,
+              auditable incident lifecycles, and object-level RBAC on FastAPI
+              and PostgreSQL. Sign in to triage active incidents or check live
+              system readiness alongside.
+            </p>
+            <div className="flex flex-wrap items-center gap-4 pt-1">
+              <Link
+                href="/login"
+                className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-lg bg-ink px-5 py-2.5 text-sm font-medium text-canvas shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors duration-150 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <span>Open console</span>
+                <ArrowRight
+                  className="h-4 w-4"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              </Link>
+              <Link
+                href="#connectivity"
+                className="cursor-pointer rounded-md px-2 py-2 text-sm font-medium text-ink-secondary transition-colors duration-150 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                Check readiness
+              </Link>
+            </div>
           </div>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            {PLANNED_CAPABILITIES.map((capability) => {
+
+          <div className="lg:col-span-6">
+            <SystemHealthPanel
+              initialCheck={initialCheck}
+              publicApiUrl={publicApiUrl}
+            />
+          </div>
+        </section>
+
+        <section aria-label="Platform Capabilities" className="mt-16 lg:mt-24">
+          <div className="flex items-baseline justify-between border-b border-border-subtle pb-3">
+            <h2 className="text-sm font-medium text-ink">Platform modules</h2>
+            <span className="font-mono text-xs text-ink-muted">
+              4 active · 2 planned
+            </span>
+          </div>
+
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {PLATFORM_CAPABILITIES.map((capability) => {
               const Icon = capability.icon;
+              const isPlanned = capability.status === "Planned";
               return (
                 <div
                   key={capability.title}
-                  className="rounded-xl border border-slate-800/90 bg-slate-900/40 p-5"
+                  className="rounded-xl border border-border-subtle bg-surface p-5 shadow-panel"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800/80 text-indigo-400">
-                      <Icon className="h-4 w-4" />
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <Icon
+                        className="h-4 w-4 shrink-0 text-ink-muted"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                      <h3 className="text-sm font-medium text-ink">
+                        {capability.title}
+                      </h3>
                     </div>
-                    <h3 className="text-sm font-semibold text-slate-100">
-                      {capability.title}
-                    </h3>
+                    <span
+                      className={`font-mono text-[11px] ${
+                        isPlanned ? "text-ink-muted" : "text-status-success"
+                      }`}
+                    >
+                      {capability.status}
+                    </span>
                   </div>
-                  <p className="mt-3 text-sm leading-relaxed text-slate-400">
+                  <p className="mt-2.5 text-xs leading-relaxed text-ink-muted">
                     {capability.description}
                   </p>
                 </div>
@@ -130,11 +164,11 @@ export default async function HomePage() {
         </section>
       </main>
 
-      <footer className="border-t border-slate-800/80 py-6">
-        <div className="mx-auto flex max-w-5xl flex-col items-start justify-between gap-2 px-6 text-xs text-slate-500 sm:flex-row sm:items-center">
-          <span>NexOps AI · Enterprise IT Operations Foundation</span>
+      <footer className="border-t border-border-subtle py-5">
+        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-2 px-4 text-xs text-ink-muted sm:flex-row sm:items-center sm:px-6">
+          <span>NexOps AI · Enterprise IT operations control plane</span>
           <span className="font-mono">
-            Frontend /health · Backend /api/v1/health/ready
+            /health · /api/v1/health/ready
           </span>
         </div>
       </footer>

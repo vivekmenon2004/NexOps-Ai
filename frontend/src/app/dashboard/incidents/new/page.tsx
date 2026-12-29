@@ -5,13 +5,24 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
-  AlertOctagon,
   ArrowLeft,
+  FolderKanban,
   Loader2,
+  Send,
 } from "lucide-react";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { DashboardShell } from "@/components/layout/DashboardShell";
+import { EmptyState } from "@/components/ui/EmptyState";
+import {
+  FormField,
+  SelectField,
+  TextareaField,
+} from "@/components/ui/FormField";
+import { LoadingSkeleton } from "@/components/ui/LoadingSkeleton";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { SeverityBadge } from "@/components/ui/SeverityBadge";
 import { useAuth } from "@/context/AuthContext";
+import { useToast } from "@/context/ToastContext";
 import { ApiRequestError } from "@/lib/auth-api";
 import {
   createIncident,
@@ -41,7 +52,8 @@ function CreateIncidentContent() {
   const searchParams = useSearchParams();
   const preselectedAppId = searchParams.get("applicationId") ?? "";
 
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const { showToast } = useToast();
 
   const [applications, setApplications] = useState<Application[]>([]);
   const [services, setServices] = useState<ApplicationService[]>([]);
@@ -128,6 +140,10 @@ function CreateIncidentContent() {
         category: trimmedCategory,
         severity,
       });
+      showToast(
+        `Incident ${created.incident_number} created in Open status.`,
+        "success"
+      );
       router.push(`/dashboard/incidents/${created.id}`);
     } catch (error) {
       setErrorMessage(
@@ -141,227 +157,255 @@ function CreateIncidentContent() {
   }
 
   return (
-    <DashboardShell>
-      <div className="mx-auto max-w-2xl space-y-6">
-        <Link
-          href="/dashboard/incidents"
-          className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-400 transition-colors duration-200 hover:text-slate-200"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Back to Incidents</span>
-        </Link>
+    <DashboardShell
+      breadcrumbs={[
+        { label: "Overview", href: "/dashboard" },
+        { label: "Incidents", href: "/dashboard/incidents" },
+        { label: "Report Incident" },
+      ]}
+    >
+      <div className="mx-auto max-w-3xl space-y-6">
+        <div className="flex items-center justify-between gap-4">
+          <Link
+            href="/dashboard/incidents"
+            className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-ink-muted transition-colors duration-150 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Back to Incidents</span>
+          </Link>
+        </div>
 
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-6 shadow-xl sm:p-8">
-          <div className="flex items-center gap-3 border-b border-slate-800 pb-5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-500/30 bg-indigo-500/15 text-indigo-400">
-              <AlertOctagon className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold tracking-tight text-slate-50">
-                Report New Incident
-              </h1>
-              <p className="mt-0.5 text-xs text-slate-400">
-                New incidents are initialized in Open status with a unique NEX-INC identifier.
-              </p>
-            </div>
+        <PageHeader
+          title="Report new incident"
+          description="New incidents start in Open status with a unique NEX-INC tracking identifier"
+        />
+
+        {errorMessage ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+          >
+            <AlertCircle
+              className="mt-0.5 h-4 w-4 shrink-0 text-rose-400"
+              aria-hidden="true"
+            />
+            <span>{errorMessage}</span>
           </div>
+        ) : null}
 
-          {errorMessage ? (
-            <div
-              role="alert"
-              className="mt-5 flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-200"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-              <span>{errorMessage}</span>
-            </div>
-          ) : null}
+        {isLoadingApps ? (
+          <LoadingSkeleton variant="panel" rows={4} />
+        ) : applications.length === 0 ? (
+          <div className="rounded-xl border border-border-subtle bg-surface p-6 shadow-panel">
+            <EmptyState
+              icon={FolderKanban}
+              title="No active applications available"
+              description="An active application assignment is required before reporting an incident"
+              action={
+                user?.role === "Administrator" ? (
+                  <Link
+                    href="/dashboard/applications"
+                    className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg bg-ink px-4 py-2 text-xs font-medium text-canvas shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors duration-150 hover:bg-white"
+                  >
+                    <span>Manage applications</span>
+                  </Link>
+                ) : null
+              }
+            />
+          </div>
+        ) : (
+          <form
+            onSubmit={handleSubmit}
+            className="space-y-6 rounded-xl border border-border-subtle bg-surface p-6 shadow-panel sm:p-7"
+          >
+            <div className="space-y-4">
+              <div className="border-b border-border-subtle pb-3">
+                <h2 className="text-sm font-semibold text-ink">
+                  Scope & Classification
+                </h2>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  Identify the affected system, optional service component, and severity level.
+                </p>
+              </div>
 
-          {isLoadingApps ? (
-            <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-400">
-              <Loader2 className="h-4 w-4 animate-spin text-indigo-400" aria-hidden="true" />
-              <span>Loading accessible applications...</span>
-            </div>
-          ) : applications.length === 0 ? (
-            <div className="mt-6 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200">
-              No active applications are available for incident reporting. Ask an Administrator to create or assign an active application first.
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-              <div>
-                <label
-                  htmlFor="inc-title"
-                  className="block text-xs font-medium uppercase tracking-wider text-slate-300"
-                >
-                  Incident Title
-                </label>
-                <input
-                  id="inc-title"
-                  type="text"
+              <div className="grid gap-4 sm:grid-cols-2">
+                <SelectField
+                  id="incident-application"
+                  label="Application"
                   required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Intermittent 503 errors on Checkout API"
-                  className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                />
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="inc-app"
-                    className="block text-xs font-medium uppercase tracking-wider text-slate-300"
-                  >
-                    Application
-                  </label>
-                  <select
-                    id="inc-app"
-                    required
-                    value={applicationId}
-                    onChange={(e) => setApplicationId(e.target.value)}
-                    className="mt-2 w-full cursor-pointer rounded-xl border border-slate-700 bg-slate-950/80 px-3 py-2.5 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                  >
-                    <option value="">Select application...</option>
-                    {applications.map((app) => (
-                      <option key={app.id} value={app.id}>
-                        {app.name} ({app.environment})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="inc-service"
-                    className="block text-xs font-medium uppercase tracking-wider text-slate-300"
-                  >
-                    Affected Service (Optional)
-                  </label>
-                  <select
-                    id="inc-service"
-                    disabled={isLoadingServices || !applicationId}
-                    value={serviceId}
-                    onChange={(e) => setServiceId(e.target.value)}
-                    className="mt-2 w-full cursor-pointer rounded-xl border border-slate-700 bg-slate-950/80 px-3 py-2.5 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:opacity-60"
-                  >
-                    <option value="">
-                      {isLoadingServices
-                        ? "Loading services..."
-                        : "Application-wide / None"}
+                  value={applicationId}
+                  onChange={(e) => setApplicationId(e.target.value)}
+                >
+                  {applications.map((app) => (
+                    <option key={app.id} value={app.id}>
+                      {app.name} ({app.environment})
                     </option>
-                    {services.map((svc) => (
-                      <option key={svc.id} value={svc.id}>
-                        {svc.name} ({svc.service_type})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+                  ))}
+                </SelectField>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="inc-category"
-                    className="block text-xs font-medium uppercase tracking-wider text-slate-300"
-                  >
-                    Category
-                  </label>
-                  <input
-                    id="inc-category"
-                    list="incident-categories"
-                    type="text"
+                <SelectField
+                  id="incident-service"
+                  label="Service (Optional)"
+                  value={serviceId}
+                  onChange={(e) => setServiceId(e.target.value)}
+                  disabled={!applicationId || isLoadingServices}
+                  helperText={
+                    isLoadingServices
+                      ? "Loading registered services..."
+                      : services.length === 0
+                        ? "No active services registered for this application."
+                        : undefined
+                  }
+                >
+                  <option value="">Application-wide (No specific service)</option>
+                  {services.map((svc) => (
+                    <option key={svc.id} value={svc.id}>
+                      {svc.name} ({svc.service_type})
+                    </option>
+                  ))}
+                </SelectField>
+
+                <div className="space-y-2">
+                  <SelectField
+                    id="incident-severity"
+                    label="Severity"
                     required
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    placeholder="e.g. Database"
-                    className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                  />
-                  <datalist id="incident-categories">
-                    {SUGGESTED_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat} />
-                    ))}
-                  </datalist>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="inc-severity"
-                    className="block text-xs font-medium uppercase tracking-wider text-slate-300"
-                  >
-                    Severity
-                  </label>
-                  <select
-                    id="inc-severity"
                     value={severity}
                     onChange={(e) =>
                       setSeverity(e.target.value as IncidentSeverity)
                     }
-                    className="mt-2 w-full cursor-pointer rounded-xl border border-slate-700 bg-slate-950/80 px-3 py-2.5 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
                   >
                     {SEVERITIES.map((sev) => (
                       <option key={sev} value={sev}>
                         {sev}
                       </option>
                     ))}
-                  </select>
+                  </SelectField>
+                  <div className="flex items-center gap-2 text-xs text-ink-muted">
+                    <span>Selected indicator:</span>
+                    <SeverityBadge severity={severity} />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <FormField
+                    id="incident-category"
+                    label="Category"
+                    required
+                    type="text"
+                    maxLength={80}
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    placeholder="e.g. Availability, Database, Security"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {SUGGESTED_CATEGORIES.map((cat) => {
+                      const active = category === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setCategory(cat)}
+                          className={`cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                            active
+                              ? "border-accent/50 bg-sky-500/15 text-sky-200"
+                              : "border-border-subtle bg-canvas/70 text-ink-muted hover:border-border-strong hover:text-ink"
+                          }`}
+                        >
+                          {cat}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
+            </div>
 
-              <div>
-                <label
-                  htmlFor="inc-description"
-                  className="block text-xs font-medium uppercase tracking-wider text-slate-300"
-                >
-                  Description &amp; Observed Symptoms
-                </label>
-                <textarea
-                  id="inc-description"
-                  rows={5}
-                  required
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Describe impact, timeline, error symptoms, and affected components..."
-                  className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                />
+            <div className="space-y-4">
+              <div className="border-b border-border-subtle pb-3">
+                <h2 className="text-sm font-semibold text-ink">
+                  Incident Details
+                </h2>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  Provide a concise operational summary and observable symptoms for responders.
+                </p>
               </div>
 
-              <div className="flex items-center justify-end gap-3 border-t border-slate-800 pt-5">
-                <Link
-                  href="/dashboard/incidents"
-                  className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-medium text-slate-200 transition-colors duration-200 hover:bg-slate-700"
-                >
-                  Cancel
-                </Link>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white transition-colors duration-200 hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      <span>Submitting...</span>
-                    </>
-                  ) : (
-                    <span>Create Incident</span>
-                  )}
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
+              <FormField
+                id="incident-title"
+                label="Incident Title"
+                required
+                type="text"
+                maxLength={200}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Checkout API HTTP 503 spike after cache eviction"
+                helperText="Minimum 3 characters. Include affected capability and primary symptom."
+              />
+
+              <TextareaField
+                id="incident-description"
+                label="Operational Impact & Symptoms"
+                required
+                rows={5}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Describe observable symptoms, impacted endpoints or user workflows, and start time..."
+                helperText="Minimum 5 characters. Diagnostic logs (.log/.txt) can be uploaded immediately after creation."
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border-subtle pt-5">
+              <Link
+                href="/dashboard/incidents"
+                className="inline-flex min-h-[40px] cursor-pointer items-center rounded-lg border border-border-subtle bg-surface-elevated px-4 py-2 text-xs font-medium text-ink-secondary transition-colors duration-150 hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                Cancel
+              </Link>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-lg bg-ink px-5 py-2 text-xs font-medium text-canvas shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors duration-150 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2
+                      className="h-4 w-4 animate-spin"
+                      aria-hidden="true"
+                    />
+                    <span>Submitting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Submit Incident</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </DashboardShell>
   );
 }
 
-export default function CreateIncidentPage() {
+export default function NewIncidentPage() {
   return (
     <ProtectedRoute allowedRoles={["Administrator", "Developer"]}>
       <Suspense
         fallback={
-          <div className="flex min-h-screen items-center justify-center bg-slate-950">
-            <Loader2 className="h-5 w-5 animate-spin text-indigo-400" aria-hidden="true" />
-          </div>
+          <DashboardShell
+            breadcrumbs={[
+              { label: "Overview", href: "/dashboard" },
+              { label: "Incidents", href: "/dashboard/incidents" },
+              { label: "Report Incident" },
+            ]}
+          >
+            <div className="rounded-xl border border-border-subtle bg-surface/80 p-8 text-center text-sm text-ink-muted">
+              Loading incident form...
+            </div>
+          </DashboardShell>
         }
       >
         <CreateIncidentContent />

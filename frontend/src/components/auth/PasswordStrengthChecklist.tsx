@@ -60,7 +60,7 @@ export function PasswordStrengthChecklist({
   const passedCount = rules.filter((rule) => rule.passed).length;
   const strengthRatio = passedCount / rules.length;
 
-  let barColor = "bg-slate-700";
+  let barColor = "bg-surface-elevated";
   let strengthLabel = "Enter a password";
   if (password.length > 0) {
     if (strengthRatio < 0.5) {
@@ -77,26 +77,26 @@ export function PasswordStrengthChecklist({
 
   return (
     <div
-      className="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5"
+      className="rounded-xl border border-border-subtle bg-canvas/65 p-3.5"
       aria-live="polite"
     >
       <div className="flex items-center justify-between text-xs">
-        <span className="font-medium text-slate-400">Password strength</span>
+        <span className="font-medium text-ink-muted">Password strength</span>
         <span
           className={
             strengthRatio === 1
               ? "font-semibold text-emerald-400"
               : password.length > 0
-                ? "font-semibold text-slate-200"
-                : "text-slate-500"
+                ? "font-semibold text-ink"
+                : "text-ink-muted"
           }
         >
           {strengthLabel}
         </span>
       </div>
-      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-elevated">
         <div
-          className={`h-full transition-all duration-200 ${barColor}`}
+          className={`h-full transition-[width,background-color] duration-200 ${barColor}`}
           style={{ width: `${Math.round(strengthRatio * 100)}%` }}
         />
       </div>
@@ -105,8 +105,8 @@ export function PasswordStrengthChecklist({
         {rules.map((rule) => (
           <li
             key={rule.id}
-            className={`flex items-center gap-2 text-xs transition-colors duration-200 ${
-              rule.passed ? "text-emerald-300" : "text-slate-400"
+            className={`flex items-center gap-2 text-xs transition-colors duration-150 ${
+              rule.passed ? "text-emerald-300" : "text-ink-muted"
             }`}
           >
             {rule.passed ? (
@@ -116,7 +116,7 @@ export function PasswordStrengthChecklist({
               />
             ) : (
               <Circle
-                className="h-3.5 w-3.5 shrink-0 text-slate-600"
+                className="h-3.5 w-3.5 shrink-0 text-border-strong"
                 aria-hidden="true"
               />
             )}
@@ -125,7 +125,7 @@ export function PasswordStrengthChecklist({
         ))}
         {typeof confirmPassword === "string" && confirmPassword.length > 0 ? (
           <li
-            className={`flex items-center gap-2 text-xs transition-colors duration-200 ${
+            className={`flex items-center gap-2 text-xs transition-colors duration-150 ${
               password === confirmPassword ? "text-emerald-300" : "text-rose-300"
             }`}
           >
