@@ -1,6 +1,6 @@
 # NexOps AI — Architecture
 
-This document describes the architecture of **NexOps AI** as of Phase 4.
+This document describes the architecture of **NexOps AI** as of Phase 5.
 
 ## 1. High-Level Overview
 
@@ -21,6 +21,9 @@ Browser (Host)
                                      │
                                      ▼
                              (Volume: nexops_pgdata)
+
+backend ──► volumes nexops_incident_logs, nexops_knowledge_documents
+backend ──► https://generativelanguage.googleapis.com (embeddings, if configured)
 ```
 
 ---
@@ -64,7 +67,7 @@ Browser (Host)
 
 ---
 
-Tables: `users`, `revoked_tokens`, `applications`, `application_users`, `application_services`, `incidents`, `incident_comments`, `incident_history`, `incident_logs`.
+Tables: `users`, `revoked_tokens`, `applications`, `application_users`, `application_services`, `incidents`, `incident_comments`, `incident_history`, `incident_logs`, `knowledge_documents`, `document_chunks`.
 
 ---
 
@@ -96,7 +99,62 @@ Tables: `users`, `revoked_tokens`, `applications`, `application_users`, `applica
 
 ---
 
-## 7. Docker Compose Communication
+## 7. Knowledge Base
+
+The code is in `app/services/knowledge/`.
+
+```text
+Upload ─► validate ─► store file ─► knowledge_documents (Pending)
+                                          │ claimed by the worker (Processing)
+                                          ▼
+          extract ─► clean ─► chunk ─► embed ─► document_chunks (Completed)
+                                          └─► any error (Failed, can be retried)
+```
+
+| Module | Responsibility |
+| --- | --- |
+| `documents.py` | Upload validation and document lifecycle |
+| `access.py` | The access rules, as one SQL condition used by every query |
+| `storage.py` | `DocumentStorage` interface and local implementation |
+| `extraction.py`, `pdf_extractor.py` | One extractor per format |
+| `chunking.py` | Cleaning and chunking, without database or network access |
+| `embeddings.py` | `EmbeddingProvider` interface and Gemini implementation |
+| `processing.py` | Background worker |
+| `search.py` | Permission-filtered vector search |
+
+### Upload and storage
+
+- The backend checks the extension, declared content type, size, and content: a PDF header, or readable text. The same file can be uploaded only once per application.
+- Files are stored under random names in the `nexops_knowledge_documents` volume and are served only through the authorized download endpoint. APIs never return storage paths.
+
+### Processing
+
+- The worker is a thread in the backend, and the `knowledge_documents` table is its queue. Redis or Celery is unnecessary at this volume. `FOR UPDATE SKIP LOCKED` keeps multiple backend instances safe.
+- A claim is a 15-minute lease with a random token. If the backend stops, the document is claimed again after the lease expires, at most three times. Results are saved only while the token matches, so a run for a replaced or deleted document has no effect.
+- PDFs are parsed in a child process with memory, CPU, and time limits, and without access to application secrets.
+- "Uploaded" is not a separate status: a stored document is immediately `Pending`.
+
+### Chunking
+
+- The defaults are 800 tokens per chunk and an overlap of 150. Gemini has no offline tokenizer, so a token counts as 4 characters, as Google documents.
+- Chunks end at a heading, paragraph, line, sentence, or word boundary where possible. There is no overlap across a chunk that ends at a heading.
+- Each chunk stores its index, page range (PDF), and heading (Markdown).
+
+### Embeddings and search
+
+- The model is `gemini-embedding-2` with **768 dimensions**, stored as `vector(768)`. Another dimension requires a migration and processing all documents again. The model name is stored with every chunk, and search compares only vectors of the configured model.
+- Requests are batched. Rate limits, server errors, and connection errors are retried with exponential backoff, following the delay the API asks for. Vectors are validated before they are stored.
+- Search uses exact cosine distance. There is no HNSW index because approximate search can drop results when a permission filter applies. Consider one, with `hnsw.iterative_scan`, if search becomes slow, typically beyond about 100,000 chunks.
+- Permissions are part of the similarity query, so unauthorized chunks are never loaded.
+
+### Access
+
+- `readable_documents()` derives access from the role and `application_users`, so no separate access table is needed. Changes to assignments apply immediately.
+- Registration is open. Organization-wide documents therefore require at least one application assignment.
+
+---
+
+## 8. Docker Compose Communication
 
 - `db` is reachable from `backend` at hostname `db:5432`.
 - `backend` is reachable from `frontend` server-side code at `http://backend:8000`.

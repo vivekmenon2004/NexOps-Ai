@@ -11,7 +11,8 @@ from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
-from app.db.session import get_engine
+from app.db.session import get_engine, get_session_factory
+from app.services.knowledge.processing import KnowledgeWorker
 
 logger = logging.getLogger("nexops.main")
 
@@ -26,7 +27,13 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         settings.app_version,
         settings.environment,
     )
+    worker: KnowledgeWorker | None = None
+    if settings.knowledge_worker_enabled:
+        worker = KnowledgeWorker(get_session_factory(), settings)
+        worker.start()
     yield
+    if worker is not None:
+        worker.stop()
     get_engine().dispose()
     logger.info("Shut down %s backend cleanly.", settings.app_name)
 

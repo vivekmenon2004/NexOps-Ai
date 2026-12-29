@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     auth,
     health,
     incidents,
+    knowledge,
     logs,
     services,
     users,
@@ -22,3 +23,4 @@ api_router.include_router(services.router)
 api_router.include_router(incidents.router)
 api_router.include_router(logs.router)
 api_router.include_router(analytics.router)
+api_router.include_router(knowledge.router)

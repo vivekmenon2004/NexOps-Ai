@@ -2,8 +2,8 @@
 
 NexOps AI is an enterprise-oriented platform designed to help IT teams investigate application failures, analyse technical logs, retrieve technical knowledge using Retrieval-Augmented Generation (RAG), integrate external tools via the Model Context Protocol (MCP), and manage incidents.
 
-> **Current status: Phase 4 complete (Dashboard and Operational Analytics)**
-> Implemented: authentication and role-based access control, application and service management, incident management with comments, audit history and log files, and an analytics dashboard. The knowledge base, RAG, MCP integrations, and Gemini-based investigation are planned for later phases.
+> **Current status: Phase 5 complete (Knowledge Base and Document Processing)**
+> Implemented: authentication and role-based access control, application and service management, incident management with comments, audit history and log files, an analytics dashboard, and a knowledge base with semantic search. RAG answers, MCP integrations, and Gemini-based investigation are planned for later phases.
 
 ---
 
@@ -24,18 +24,18 @@ NexOps AI is an enterprise-oriented platform designed to help IT teams investiga
 NexOps AI/
 ├── backend/
 │   ├── app/
-│   │   ├── api/v1/endpoints/   # auth, users, applications, services, incidents, logs, analytics, health
+│   │   ├── api/v1/endpoints/   # auth, users, applications, services, incidents, logs, analytics, knowledge, health
 │   │   ├── api/dependencies/   # Authentication and role guards
 │   │   ├── cli/create_admin.py # Creates or promotes an Administrator
 │   │   ├── core/               # Settings, security, logging, exception handlers
 │   │   ├── db/                 # SQLAlchemy base and session
 │   │   ├── models/  schemas/   # ORM models and API schemas
-│   │   └── services/           # Business rules, authorization, analytics queries
+│   │   └── services/           # Business rules, authorization, analytics; knowledge/ holds the document pipeline
 │   ├── migrations/             # Alembic revisions
 │   └── tests/
 ├── frontend/src/
 │   ├── app/                    # Next.js routes (login, register, dashboard/...)
-│   ├── components/             # auth, dashboard, layout, operations, ui
+│   ├── components/             # auth, dashboard, knowledge, layout, operations, ui
 │   ├── context/  hooks/        # Auth and toast providers, data-loading hooks
 │   ├── lib/                    # Typed API clients and formatters
 │   └── types/
@@ -72,6 +72,52 @@ All endpoints are read-only, require a Bearer token, and count only the caller's
 | `GET /recent-activity` | Incident history plus application and service changes (paginated) |
 
 Shared filters: `date_from`, `date_to` (inclusive UTC days), `application_id`, `severity`, `status`, `assigned_to_me`. Metric definitions are in [documentation/architecture.md](documentation/architecture.md).
+
+---
+
+## Knowledge Base
+
+Upload PDF (`.pdf`), text (`.txt`), and Markdown (`.md`) files of up to 20 MB. A background worker extracts the text, splits it into chunks, generates embeddings with Google Gemini, and stores them in PostgreSQL with pgvector.
+
+### Configure Gemini embeddings
+
+1. Create an API key at https://aistudio.google.com/apikey.
+2. Set it in `.env`, which is never committed: `GEMINI_API_KEY=your-key`
+3. Recreate the backend container:
+   ```powershell
+   docker compose up -d backend
+   ```
+4. Open any failed document and select **Process again**.
+
+Without a key, files are stored but processing fails with a clear message, and search is unavailable. With a key, the text of uploaded documents and search queries is sent to Google. Check the [Gemini API terms](https://ai.google.dev/gemini-api/terms) for your plan before you upload confidential documents.
+
+### Permissions
+
+| Action | Administrator | Developer | Viewer |
+| --- | --- | --- | --- |
+| Read, search, download | All documents | Documents of assigned applications | Documents of assigned applications |
+| Upload | Any active application or organization-wide | Assigned active applications | No |
+| Rename, replace, retry, delete | All documents | Own uploads to assigned applications | No |
+| Change a document's application | Yes | No | No |
+
+Organization-wide documents can be read by anyone assigned to at least one application. New accounts without an assignment see no documents.
+
+### API
+
+| Endpoint (`/api/v1/knowledge`) | Purpose |
+| --- | --- |
+| `GET /overview` | Totals per processing status |
+| `POST /documents` | Upload a document |
+| `GET /documents` | List with `search`, `application_id`, `organization_wide`, `status`, `file_type`, and pagination |
+| `GET /documents/{id}` | Details and text preview |
+| `PATCH /documents/{id}` | Rename or change the application |
+| `PUT /documents/{id}/file` | Replace the file with a new version |
+| `POST /documents/{id}/retry` | Process a failed or outdated document again |
+| `GET /documents/{id}/download` | Download the original file |
+| `DELETE /documents/{id}` | Delete the document, its chunks, and its file |
+| `POST /search` | Find relevant chunks with their sources |
+
+Settings are listed in [.env.example](.env.example). The design is described in [documentation/architecture.md](documentation/architecture.md).
 
 ---
 
@@ -159,7 +205,7 @@ Run inside the `backend` container:
 docker compose exec backend pytest
 ```
 
-Tests use in-memory SQLite by default. To run them on PostgreSQL, set `TEST_DATABASE_URL` to a **disposable** database whose name ends in `_test`; its tables are dropped after every test.
+Tests use in-memory SQLite by default. To run them on PostgreSQL, set `TEST_DATABASE_URL` to a **disposable** database whose name ends in `_test`; its tables are dropped after every test. Vector search and migration tests run only on PostgreSQL. Embeddings are mocked, so no Gemini key is needed.
 
 ### Frontend Checks (TypeScript, ESLint, Production Build)
 Run in `frontend/`:
@@ -172,37 +218,25 @@ npm run build
 
 ---
 
-## Database Migrations & Enabling `pgvector`
+## Database Migrations
 
-Alembic is configured in `backend/alembic.ini` and `backend/migrations/env.py`.
+Migrations are not applied automatically. Run this after the first start and after every update:
+```powershell
+docker compose exec backend alembic upgrade head
+```
 
-To check current migration status:
+To check the current revision:
 ```powershell
 docker compose exec backend alembic current
 ```
 
-To enable the `pgvector` extension in a future migration, generate a new Alembic revision:
-```powershell
-docker compose exec backend alembic revision -m "enable_pgvector_extension"
-```
-Then add the following inside `upgrade()` and `downgrade()`:
-```python
-def upgrade() -> None:
-    op.execute("CREATE EXTENSION IF NOT EXISTS vector;")
-
-def downgrade() -> None:
-    op.execute("DROP EXTENSION IF EXISTS vector;")
-```
-Apply with:
-```powershell
-docker compose exec backend alembic upgrade head
-```
+Revision `20261229_0003` enables the `vector` extension, which requires a database superuser. The default Docker setup meets this requirement.
 
 ---
 
 ## Resetting the Local Database
 
-> **WARNING — DATA LOSS:** Running `docker compose down -v` permanently deletes the `nexops_pgdata` Docker volume and **all data stored in PostgreSQL**. Only run this when you intend to wipe your local database completely.
+> **WARNING — DATA LOSS:** Running `docker compose down -v` permanently deletes the Docker volumes with **all data stored in PostgreSQL, uploaded documents, and incident logs**. Only run this when you intend to wipe your local database completely.
 
 ```powershell
 docker compose down -v
@@ -213,7 +247,10 @@ docker compose up -d --build
 
 ## Known Limitations
 
-- No knowledge base, RAG pipeline, MCP integration, or Gemini features yet.
+- No RAG answers, MCP integration, or AI investigation yet.
+- Scanned PDFs are rejected because there is no OCR. Complex PDF layouts, such as tables, may lose their structure.
+- Documents are processed one at a time, and chunk sizes are estimated at 4 characters per token.
+- Back up the `nexops_knowledge_documents` volume together with the database.
 - Application and service status is set manually; there is no live health monitoring.
 - Application and service records do not store who updated them, so those activity entries show no name and only the latest update.
 - Role, account status, and application assignment changes are written to the backend log but not to an audit table.

@@ -44,7 +44,12 @@ _SAFE_FILENAME_CHARS_RE = re.compile(r"[^A-Za-z0-9._-]")
 _READ_CHUNK_SIZE = 64 * 1024
 
 
-def sanitize_original_filename(raw_filename: str | None) -> tuple[str, str]:
+def sanitize_original_filename(
+    raw_filename: str | None,
+    *,
+    allowed_extensions: frozenset[str] = ALLOWED_LOG_EXTENSIONS,
+    extension_error: str = "Only .log and .txt log files are accepted.",
+) -> tuple[str, str]:
     """Validate and sanitize an uploaded filename, returning (display_name, extension)."""
     if not raw_filename or "\x00" in raw_filename:
         raise BadRequestError("A valid filename is required.")
@@ -60,8 +65,8 @@ def sanitize_original_filename(raw_filename: str | None) -> tuple[str, str]:
         raise BadRequestError("A valid filename is required.")
 
     extension = Path(cleaned_name).suffix.lower()
-    if extension not in ALLOWED_LOG_EXTENSIONS:
-        raise BadRequestError("Only .log and .txt log files are accepted.")
+    if extension not in allowed_extensions:
+        raise BadRequestError(extension_error)
 
     return cleaned_name[:255], extension
 

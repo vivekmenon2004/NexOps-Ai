@@ -22,4 +22,8 @@ class BadRequestError(ServiceDomainError):
 
 
 class PayloadTooLargeError(ServiceDomainError):
-    """Raised when an uploaded log file exceeds the allowed byte limit."""
+    """Raised when an uploaded file exceeds the allowed byte limit."""
+
+
+class ServiceUnavailableError(ServiceDomainError):
+    """Raised when a required external service is not configured or not responding."""

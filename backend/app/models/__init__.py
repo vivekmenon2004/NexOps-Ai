@@ -16,6 +16,12 @@ from app.models.incident import (
     IncidentSeverity,
     IncidentStatus,
 )
+from app.models.knowledge import (
+    DocumentChunk,
+    DocumentFileType,
+    DocumentStatus,
+    KnowledgeDocument,
+)
 from app.models.user import RevokedToken, User, UserRole
 
 __all__ = [
@@ -23,6 +29,9 @@ __all__ = [
     "ApplicationEnvironment",
     "ApplicationService",
     "ApplicationUser",
+    "DocumentChunk",
+    "DocumentFileType",
+    "DocumentStatus",
     "HealthStatus",
     "Incident",
     "IncidentComment",
@@ -30,6 +39,7 @@ __all__ = [
     "IncidentLog",
     "IncidentSeverity",
     "IncidentStatus",
+    "KnowledgeDocument",
     "RevokedToken",
     "ServiceType",
     "User",

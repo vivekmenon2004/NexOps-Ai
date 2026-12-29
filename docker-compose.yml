@@ -42,8 +42,11 @@ services:
       ARGON2_PARALLELISM: ${ARGON2_PARALLELISM:-4}
       INCIDENT_LOG_STORAGE_DIR: ${INCIDENT_LOG_STORAGE_DIR:-/var/lib/nexops/logs}
       INCIDENT_LOG_MAX_BYTES: ${INCIDENT_LOG_MAX_BYTES:-5242880}
+      KNOWLEDGE_STORAGE_DIR: ${KNOWLEDGE_STORAGE_DIR:-/var/lib/nexops/knowledge}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     volumes:
       - nexops_incident_logs:/var/lib/nexops/logs
+      - nexops_knowledge_documents:/var/lib/nexops/knowledge
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     depends_on:
@@ -72,8 +75,6 @@ services:
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
     container_name: nexops-frontend
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
       API_BASE_URL: ${API_BASE_URL:-http://backend:8000}
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
@@ -102,6 +103,8 @@ volumes:
     name: nexops_pgdata
   nexops_incident_logs:
     name: nexops_incident_logs
+  nexops_knowledge_documents:
+    name: nexops_knowledge_documents
 
 networks:
   nexops_network:

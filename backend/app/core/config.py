@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "NexOps AI"
-    app_version: str = "0.4.0"
+    app_version: str = "0.5.0"
     environment: Literal["development", "staging", "production", "test"] = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
@@ -37,6 +37,21 @@ class Settings(BaseSettings):
 
     incident_log_storage_dir: str = "/var/lib/nexops/logs"
     incident_log_max_bytes: int = 5 * 1024 * 1024
+
+    knowledge_storage_dir: str = "/var/lib/nexops/knowledge"
+    knowledge_max_file_bytes: int = Field(default=20 * 1024 * 1024, ge=1, le=50 * 1024 * 1024)
+    knowledge_max_pdf_pages: int = Field(default=500, ge=1, le=5000)
+    knowledge_max_characters: int = Field(default=2_000_000, ge=1000, le=10_000_000)
+    knowledge_extraction_timeout_seconds: int = Field(default=120, ge=5, le=300)
+    knowledge_chunk_size_tokens: int = Field(default=800, ge=100, le=2000)
+    knowledge_chunk_overlap_tokens: int = Field(default=150, ge=0)
+    knowledge_worker_enabled: bool = True
+
+    gemini_api_key: SecretStr | None = None
+    gemini_embedding_model: str = "gemini-embedding-2"
+    gemini_embedding_batch_size: int = Field(default=32, ge=1, le=100)
+    gemini_timeout_seconds: float = Field(default=30, gt=0, le=60)
+    gemini_max_retries: int = Field(default=4, ge=0, le=6)
 
     @field_validator("database_url")
     @classmethod
@@ -100,6 +115,41 @@ class Settings(BaseSettings):
         if value < 1 or value > 5 * 1024 * 1024:
             raise ValueError("INCIDENT_LOG_MAX_BYTES must be between 1 and 5242880 bytes.")
         return value
+
+    @field_validator("knowledge_storage_dir")
+    @classmethod
+    def validate_knowledge_storage_dir(cls, value: str) -> str:
+        """Ensure a non-empty document storage directory is configured."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("KNOWLEDGE_STORAGE_DIR must not be empty.")
+        return cleaned
+
+    @field_validator("gemini_api_key")
+    @classmethod
+    def normalize_gemini_api_key(cls, value: SecretStr | None) -> SecretStr | None:
+        """Treat a blank key as not configured."""
+        if value is None or not value.get_secret_value().strip():
+            return None
+        return SecretStr(value.get_secret_value().strip())
+
+    @field_validator("gemini_embedding_model")
+    @classmethod
+    def validate_gemini_embedding_model(cls, value: str) -> str:
+        """Accept only the model family whose request format is implemented."""
+        cleaned = value.strip()
+        if not cleaned.startswith("gemini-embedding-2"):
+            raise ValueError("GEMINI_EMBEDDING_MODEL must be a gemini-embedding-2 model.")
+        return cleaned
+
+    @model_validator(mode="after")
+    def validate_chunk_overlap(self) -> "Settings":
+        """Limit how much text consecutive chunks can duplicate."""
+        if self.knowledge_chunk_overlap_tokens * 4 > self.knowledge_chunk_size_tokens:
+            raise ValueError(
+                "KNOWLEDGE_CHUNK_OVERLAP_TOKENS must be at most a quarter of the chunk size."
+            )
+        return self
 
     @field_validator("log_level", mode="before")
     @classmethod

@@ -1,9 +1,5 @@
-import {
-  ApiRequestError,
-  apiFetch,
-  parseErrorMessage,
-} from "@/lib/auth-api";
-import { getPublicApiBaseUrl } from "@/lib/config";
+import { apiFetch } from "@/lib/auth-api";
+import { downloadFile } from "@/lib/download";
 import type { MessageResponse } from "@/types/auth";
 import type {
   Application,
@@ -442,41 +438,14 @@ export function uploadIncidentLog(
   );
 }
 
-export async function downloadIncidentLog(
+export function downloadIncidentLog(
   token: string,
   logId: string,
   filename: string
 ): Promise<void> {
-  const baseUrl = getPublicApiBaseUrl();
-  let response: Response;
-  try {
-    response = await fetch(
-      `${baseUrl}/api/v1/logs/${encodeURIComponent(logId)}/download`,
-      {
-        method: "GET",
-        headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
-      }
-    );
-  } catch {
-    throw new ApiRequestError(
-      "Unable to reach the NexOps AI backend service to download log.",
-      0
-    );
-  }
-
-  if (!response.ok) {
-    const message = await parseErrorMessage(response);
-    throw new ApiRequestError(message, response.status);
-  }
-
-  const blob = await response.blob();
-  const objectUrl = window.URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = objectUrl;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.URL.revokeObjectURL(objectUrl);
+  return downloadFile(
+    token,
+    `/api/v1/logs/${encodeURIComponent(logId)}/download`,
+    filename
+  );
 }

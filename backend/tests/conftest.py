@@ -23,6 +23,9 @@ os.environ.setdefault(
     "test-only-jwt-secret-key-at-least-32-chars-long-9999",
 )
 
+# Never process documents of a real database from the test suite.
+os.environ["KNOWLEDGE_WORKER_ENABLED"] = "false"
+
 from app.core.config import Settings, get_settings  # noqa: E402
 from app.core.security import create_access_token, hash_password  # noqa: E402
 from app.db.base import Base  # noqa: E402
@@ -45,6 +48,7 @@ def test_settings(tmp_path: Path) -> Settings:
     """Return isolated Settings instance with fast Argon2 test parameters and temp log dir."""
     log_dir = tmp_path / "incident_logs"
     log_dir.mkdir(parents=True, exist_ok=True)
+    knowledge_dir = tmp_path / "knowledge"
     return Settings(
         environment="test",
         log_level="WARNING",
@@ -59,7 +63,26 @@ def test_settings(tmp_path: Path) -> Settings:
         argon2_parallelism=1,
         incident_log_storage_dir=str(log_dir),
         incident_log_max_bytes=5 * 1024 * 1024,
+        knowledge_storage_dir=str(knowledge_dir),
+        gemini_api_key=None,
     )
+
+
+def _postgres_test_url() -> str | None:
+    """Return TEST_DATABASE_URL after checking that it names a disposable database."""
+    url = os.environ.get("TEST_DATABASE_URL")
+    if url and not (make_url(url).database or "").endswith("_test"):
+        pytest.exit("TEST_DATABASE_URL must name a database ending in '_test'.", returncode=2)
+    return url or None
+
+
+@pytest.fixture
+def postgres_url() -> str:
+    """Skip tests that need real PostgreSQL features, such as pgvector, on SQLite."""
+    url = _postgres_test_url()
+    if url is None:
+        pytest.skip("Requires PostgreSQL; set TEST_DATABASE_URL.")
+    return url
 
 
 @pytest.fixture
@@ -70,12 +93,11 @@ def db_engine() -> Generator[Engine, None, None]:
     PostgreSQL database instead; every table in it is dropped after each test, so its name
     must end in "_test".
     """
-    test_database_url = os.environ.get("TEST_DATABASE_URL")
+    test_database_url = _postgres_test_url()
     if test_database_url:
-        if not (make_url(test_database_url).database or "").endswith("_test"):
-            pytest.exit("TEST_DATABASE_URL must name a database ending in '_test'.", returncode=2)
         engine = create_engine(test_database_url)
         with engine.begin() as connection:
+            connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             connection.execute(text("DROP SEQUENCE IF EXISTS incident_number_seq"))
             connection.execute(text("CREATE SEQUENCE incident_number_seq"))
         Base.metadata.create_all(bind=engine)

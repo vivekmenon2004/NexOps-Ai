@@ -37,10 +37,10 @@ const OPERATIONS_ITEMS: NavItem[] = [
   { label: "Overview", href: "/dashboard", icon: LayoutDashboard, exact: true },
   { label: "Applications", href: "/dashboard/applications", icon: Boxes },
   { label: "Incidents", href: "/dashboard/incidents", icon: AlertOctagon },
+  { label: "Knowledge Base", href: "/dashboard/knowledge", icon: BookOpen },
 ];
 
 const UPCOMING_ITEMS = [
-  { label: "Knowledge Base", icon: BookOpen },
   { label: "AI Investigation", icon: Sparkles },
 ] as const;
 

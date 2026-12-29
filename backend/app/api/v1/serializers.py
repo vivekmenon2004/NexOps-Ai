@@ -27,6 +27,7 @@ from app.services.exceptions import (
     PayloadTooLargeError,
     ResourceNotFoundError,
     ServiceDomainError,
+    ServiceUnavailableError,
 )
 
 
@@ -41,6 +42,11 @@ def raise_http_from_domain_error(exc: ServiceDomainError) -> NoReturn:
     if isinstance(exc, PayloadTooLargeError):
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=str(exc),
+        ) from exc
+    if isinstance(exc, ServiceUnavailableError):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         ) from exc
     if isinstance(exc, BadRequestError):
