@@ -1,6 +1,6 @@
-# NexOps AI — Initial Foundation Architecture
+# NexOps AI — Architecture
 
-This document describes the architecture of the Phase 1 engineering foundation for **NexOps AI**.
+This document describes the architecture of **NexOps AI** as of Phase 4.
 
 ## 1. High-Level Overview
 
@@ -64,7 +64,39 @@ Browser (Host)
 
 ---
 
-## 5. Docker Compose Communication
+Tables: `users`, `revoked_tokens`, `applications`, `application_users`, `application_services`, `incidents`, `incident_comments`, `incident_history`, `incident_logs`.
+
+---
+
+## 5. Authentication and Authorization
+
+- Passwords are hashed with Argon2id. Login issues a JWT, and logout records its ID in `revoked_tokens`.
+- Every request reloads the user, so role and account changes apply immediately.
+- Administrators can access all applications. Developers and Viewers can access only applications listed for them in `application_users`; Viewers cannot modify anything.
+- Object-level checks live in `app/services/authorization.py`. The frontend hides unavailable actions for usability only.
+
+---
+
+## 6. Operational Analytics
+
+`app/services/analytics.py` computes metrics with aggregate SQL queries on existing tables. Phase 4 added no tables or indexes. The application scope is part of every query, and filtering by an application the caller cannot access returns `403`.
+
+| Metric | Definition |
+| --- | --- |
+| Applications, Services | Active records only; services must belong to an active application |
+| Unresolved / resolved | Open or Investigating / Resolved or Closed |
+| Critical incidents (headline) | Critical severity **and** unresolved |
+| Average resolution time | Mean of `resolved_at - created_at` for resolved incidents with valid timestamps; `null` when there are none |
+| Trends | Incidents by creation date in UTC; weeks start on Monday; empty periods are included; at most 366 periods |
+
+- **Dates:** filters are inclusive UTC days applied to incident creation. In the activity feed they apply to the time of the event. Individual timestamps in the UI use the viewer's timezone.
+- **Filter scope:** application and service totals respond only to the application filter.
+- **Activity feed:** combines `incident_history` with the creation and latest-update times of applications and services. Comment text, root causes, and email addresses are left out.
+- **Charts:** built with HTML and CSS using the existing design tokens, so no chart library is required.
+
+---
+
+## 7. Docker Compose Communication
 
 - `db` is reachable from `backend` at hostname `db:5432`.
 - `backend` is reachable from `frontend` server-side code at `http://backend:8000`.

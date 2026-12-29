@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, make_url, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -64,7 +64,28 @@ def test_settings(tmp_path: Path) -> Settings:
 
 @pytest.fixture
 def db_engine() -> Generator[Engine, None, None]:
-    """Create a fresh isolated in-memory SQLite database per test."""
+    """Create a fresh isolated database per test.
+
+    Uses in-memory SQLite by default. Set TEST_DATABASE_URL to run against a disposable
+    PostgreSQL database instead; every table in it is dropped after each test, so its name
+    must end in "_test".
+    """
+    test_database_url = os.environ.get("TEST_DATABASE_URL")
+    if test_database_url:
+        if not (make_url(test_database_url).database or "").endswith("_test"):
+            pytest.exit("TEST_DATABASE_URL must name a database ending in '_test'.", returncode=2)
+        engine = create_engine(test_database_url)
+        with engine.begin() as connection:
+            connection.execute(text("DROP SEQUENCE IF EXISTS incident_number_seq"))
+            connection.execute(text("CREATE SEQUENCE incident_number_seq"))
+        Base.metadata.create_all(bind=engine)
+        try:
+            yield engine
+        finally:
+            Base.metadata.drop_all(bind=engine)
+            engine.dispose()
+        return
+
     engine = create_engine(
         "sqlite+pysqlite:///:memory:",
         connect_args={"check_same_thread": False},

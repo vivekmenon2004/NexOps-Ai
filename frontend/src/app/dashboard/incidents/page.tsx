@@ -60,6 +60,12 @@ function isValidSeverity(value: string | null): value is IncidentSeverity {
   return value !== null && SEVERITIES.includes(value as IncidentSeverity);
 }
 
+function toDateParam(value: string | null): string {
+  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value))
+    ? value
+    : "";
+}
+
 function IncidentsListContent() {
   const searchParams = useSearchParams();
   const initialAppId = searchParams.get("applicationId") ?? "";
@@ -92,8 +98,12 @@ function IncidentsListContent() {
   const [assignedToFilter, setAssignedToFilter] = useState(initialAssignedTo);
   const [categoryInput, setCategoryInput] = useState("");
   const [appliedCategory, setAppliedCategory] = useState("");
-  const [createdFrom, setCreatedFrom] = useState("");
-  const [createdTo, setCreatedTo] = useState("");
+  const [createdFrom, setCreatedFrom] = useState(
+    toDateParam(searchParams.get("createdFrom"))
+  );
+  const [createdTo, setCreatedTo] = useState(
+    toDateParam(searchParams.get("createdTo"))
+  );
   const [sortBy, setSortBy] = useState<SortField>("created_at");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
 

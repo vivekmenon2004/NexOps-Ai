@@ -7,6 +7,8 @@ from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.core.config import get_settings
+
 logger = logging.getLogger("nexops.exceptions")
 
 SENSITIVE_INPUT_FIELDS = frozenset({"password", "confirm_password", "current_password", "token"})
@@ -29,6 +31,18 @@ def _sanitize_validation_errors(errors: list[dict[str, Any]]) -> list[dict[str, 
             entry["input"] = err["input"]
         sanitized.append(entry)
     return sanitized
+
+
+def _cors_headers(request: Request) -> dict[str, str]:
+    """Build CORS headers for responses produced outside CORSMiddleware."""
+    origin = request.headers.get("origin")
+    if origin is None or origin not in get_settings().cors_origin_list:
+        return {}
+    return {
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Credentials": "true",
+        "Vary": "Origin",
+    }
 
 
 def register_exception_handlers(app: FastAPI) -> None:
@@ -77,4 +91,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={"detail": "An unexpected internal server error occurred."},
+            # This handler runs outside CORSMiddleware; without these headers browsers
+            # report the failure as an unreachable server.
+            headers=_cors_headers(request),
         )

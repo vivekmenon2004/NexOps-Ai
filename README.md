@@ -2,8 +2,8 @@
 
 NexOps AI is an enterprise-oriented platform designed to help IT teams investigate application failures, analyse technical logs, retrieve technical knowledge using Retrieval-Augmented Generation (RAG), integrate external tools via the Model Context Protocol (MCP), and manage incidents.
 
-> **Current Phase: Initial Engineering Foundation**
-> This repository currently implements only the core infrastructure foundation (Next.js frontend, FastAPI backend, PostgreSQL 17 with `pgvector`, Alembic migrations, and Docker Compose orchestration). AI/Gemini, RAG pipelines, MCP integrations, authentication, and incident management dashboards will be built in subsequent phases.
+> **Current status: Phase 4 complete (Dashboard and Operational Analytics)**
+> Implemented: authentication and role-based access control, application and service management, incident management with comments, audit history and log files, and an analytics dashboard. The knowledge base, RAG, MCP integrations, and Gemini-based investigation are planned for later phases.
 
 ---
 
@@ -22,65 +22,56 @@ NexOps AI is an enterprise-oriented platform designed to help IT teams investiga
 
 ```text
 NexOps AI/
-├── frontend/
-│   ├── src/
-│   │   ├── app/
-│   │   │   ├── health/route.ts      # Frontend health endpoint (GET /health)
-│   │   │   ├── globals.css
-│   │   │   ├── layout.tsx
-│   │   │   └── page.tsx             # Foundation landing page
-│   │   ├── components/
-│   │   │   └── SystemHealthPanel.tsx
-│   │   ├── lib/
-│   │   │   ├── api.ts               # Typed backend health client
-│   │   │   └── config.ts            # Central API base URL configuration
-│   │   └── types/
-│   │       └── health.ts
-│   ├── public/
-│   ├── Dockerfile
-│   ├── eslint.config.mjs
-│   ├── next.config.ts
-│   ├── package.json
-│   ├── package-lock.json
-│   └── tsconfig.json
 ├── backend/
 │   ├── app/
-│   │   ├── api/
-│   │   │   └── v1/
-│   │   │       ├── endpoints/
-│   │   │       │   └── health.py    # /api/v1/health/live & /ready
-│   │   │       └── router.py
-│   │   ├── core/
-│   │   │   ├── config.py            # Pydantic Settings validation
-│   │   │   ├── exceptions.py        # Centralised exception handlers
-│   │   │   └── logging.py           # Structured JSON logging
-│   │   ├── db/
-│   │   │   ├── base.py              # SQLAlchemy 2 DeclarativeBase
-│   │   │   └── session.py           # Engine, sessionmaker, get_db
-│   │   ├── models/                  # ORM models (future phases)
-│   │   ├── schemas/
-│   │   │   └── health.py
-│   │   ├── services/
-│   │   │   └── health.py            # DB connectivity check (SELECT 1)
-│   │   └── main.py                  # FastAPI entry point
-│   ├── migrations/
-│   │   ├── versions/
-│   │   ├── env.py
-│   │   └── script.py.mako
-│   ├── tests/
-│   │   ├── conftest.py
-│   │   └── test_health.py
-│   ├── alembic.ini
-│   ├── Dockerfile
-│   ├── pyproject.toml
-│   └── requirements.txt
-├── documentation/
-│   └── architecture.md
-├── .env.example
-├── .gitignore
-├── docker-compose.yml
-└── README.md
+│   │   ├── api/v1/endpoints/   # auth, users, applications, services, incidents, logs, analytics, health
+│   │   ├── api/dependencies/   # Authentication and role guards
+│   │   ├── cli/create_admin.py # Creates or promotes an Administrator
+│   │   ├── core/               # Settings, security, logging, exception handlers
+│   │   ├── db/                 # SQLAlchemy base and session
+│   │   ├── models/  schemas/   # ORM models and API schemas
+│   │   └── services/           # Business rules, authorization, analytics queries
+│   ├── migrations/             # Alembic revisions
+│   └── tests/
+├── frontend/src/
+│   ├── app/                    # Next.js routes (login, register, dashboard/...)
+│   ├── components/             # auth, dashboard, layout, operations, ui
+│   ├── context/  hooks/        # Auth and toast providers, data-loading hooks
+│   ├── lib/                    # Typed API clients and formatters
+│   └── types/
+├── documentation/architecture.md
+└── docker-compose.yml
 ```
+
+---
+
+## Roles
+
+| Role | Access |
+| --- | --- |
+| **Administrator** | Everything, including users, assignments, and account totals |
+| **Developer** | Reads and updates the applications assigned to them, with their services and incidents |
+| **Viewer** | Read-only access to the applications assigned to them |
+
+New registrations are Viewers. Create the first Administrator with (it prompts for a password):
+```powershell
+docker compose exec backend python -m app.cli.create_admin --email admin@example.com --full-name "Admin Name"
+```
+
+---
+
+## Dashboard and Analytics API
+
+All endpoints are read-only, require a Bearer token, and count only the caller's authorized applications.
+
+| Endpoint (`/api/v1/analytics`) | Returns |
+| --- | --- |
+| `GET /overview` | Application, service, and incident totals; severity, status, and resolution metrics |
+| `GET /incident-trends` | Incidents created per `granularity` = `day`, `week`, or `month` |
+| `GET /application-overview` | Services and incident counts per application (paginated) |
+| `GET /recent-activity` | Incident history plus application and service changes (paginated) |
+
+Shared filters: `date_from`, `date_to` (inclusive UTC days), `application_id`, `severity`, `status`, `assigned_to_me`. Metric definitions are in [documentation/architecture.md](documentation/architecture.md).
 
 ---
 
@@ -168,6 +159,8 @@ Run inside the `backend` container:
 docker compose exec backend pytest
 ```
 
+Tests use in-memory SQLite by default. To run them on PostgreSQL, set `TEST_DATABASE_URL` to a **disposable** database whose name ends in `_test`; its tables are dropped after every test.
+
 ### Frontend Checks (TypeScript, ESLint, Production Build)
 Run in `frontend/`:
 ```powershell
@@ -218,10 +211,12 @@ docker compose up -d --build
 
 ---
 
-## Known Limitations of the Initial Foundation
+## Known Limitations
 
-- No user authentication or role-based access control (RBAC).
-- No AI / Gemini, RAG pipeline, or MCP server integrations yet.
-- No incident, log, or knowledge base database tables yet.
-- No TLS termination or production reverse proxy included in `docker-compose.yml`.
-- Designed for local Docker Desktop development; not yet hardened for production deployment.
+- No knowledge base, RAG pipeline, MCP integration, or Gemini features yet.
+- Application and service status is set manually; there is no live health monitoring.
+- Application and service records do not store who updated them, so those activity entries show no name and only the latest update.
+- Role, account status, and application assignment changes are written to the backend log but not to an audit table.
+- Login has no rate limiting, and there is no password change or reset.
+- There are no automated frontend tests or CI pipeline yet.
+- No TLS termination or production reverse proxy is included in `docker-compose.yml`.

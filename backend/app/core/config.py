@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "NexOps AI"
-    app_version: str = "0.3.0"
+    app_version: str = "0.4.0"
     environment: Literal["development", "staging", "production", "test"] = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 

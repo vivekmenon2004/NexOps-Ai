@@ -1,11 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Plus, RefreshCw, Users } from "lucide-react";
+import { Plus, RefreshCw } from "lucide-react";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
+import { ApplicationOverviewPanel } from "@/components/dashboard/ApplicationOverviewPanel";
+import {
+  DashboardFilters,
+  DEFAULT_DASHBOARD_FILTERS,
+  toAnalyticsQuery,
+} from "@/components/dashboard/DashboardFilters";
+import { DashboardPanel } from "@/components/dashboard/DashboardPanel";
+import { DistributionBars } from "@/components/dashboard/DistributionBars";
+import { IncidentTrendPanel } from "@/components/dashboard/IncidentTrendPanel";
+import { RecentActivityPanel } from "@/components/dashboard/RecentActivityPanel";
+import { RecentIncidentsPanel } from "@/components/dashboard/RecentIncidentsPanel";
+import { ResolutionPanel } from "@/components/dashboard/ResolutionPanel";
 import { DashboardShell } from "@/components/layout/DashboardShell";
-import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { LoadingSkeleton } from "@/components/ui/LoadingSkeleton";
@@ -14,217 +25,190 @@ import { SeverityBadge } from "@/components/ui/SeverityBadge";
 import { StatCard } from "@/components/ui/StatCard";
 import { IncidentStatusBadge, StatusBadge } from "@/components/ui/StatusBadge";
 import { useAuth } from "@/context/AuthContext";
-import { ApiRequestError } from "@/lib/auth-api";
-import { formatDate } from "@/lib/formatters";
-import { fetchApplications, fetchIncidents } from "@/lib/operations-api";
+import { useApiQuery } from "@/hooks/useApiQuery";
+import { fetchAnalyticsOverview } from "@/lib/analytics-api";
+import { fetchApplications } from "@/lib/operations-api";
+import type { AnalyticsOverview, AnalyticsQuery } from "@/types/analytics";
+import type { UserProfile } from "@/types/auth";
 import type {
   Application,
-  HealthStatus,
-  Incident,
   IncidentSeverity,
+  IncidentStatus,
 } from "@/types/operations";
 
-interface OverviewMetrics {
-  totalApplications: number;
-  healthCounts: Record<HealthStatus, number>;
-  totalIncidents: number;
-  openIncidents: number;
-  investigatingIncidents: number;
-  resolvedIncidents: number;
-  severityCounts: Record<IncidentSeverity, number>;
-  recentIncidents: Incident[];
-  applications: Application[];
+const SEVERITY_BARS: { severity: IncidentSeverity; barClass: string }[] = [
+  { severity: "Critical", barClass: "bg-chart-danger" },
+  { severity: "High", barClass: "bg-chart-warning" },
+  { severity: "Medium", barClass: "bg-chart-info" },
+  { severity: "Low", barClass: "bg-chart-neutral" },
+];
+
+const STATUS_BARS: { status: IncidentStatus; barClass: string }[] = [
+  { status: "Open", barClass: "bg-chart-danger" },
+  { status: "Investigating", barClass: "bg-chart-warning" },
+  { status: "Resolved", barClass: "bg-chart-success" },
+  { status: "Closed", barClass: "bg-chart-neutral" },
+];
+
+/** Links to the incident list with the dashboard filters applied. */
+function incidentsHref(
+  query: AnalyticsQuery,
+  userId: string,
+  overrides: { status?: IncidentStatus; severity?: IncidentSeverity } = {}
+): string {
+  const values = {
+    applicationId: query.applicationId,
+    status: query.status,
+    severity: query.severity,
+    assignedTo: query.assignedToMe ? userId : undefined,
+    createdFrom: query.dateFrom,
+    createdTo: query.dateTo,
+    ...overrides,
+  };
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) {
+    if (value) params.set(key, value);
+  }
+  const qs = params.toString();
+  return `/dashboard/incidents${qs ? `?${qs}` : ""}`;
 }
 
-const HEALTH_DOT: Record<HealthStatus, string> = {
-  Healthy: "bg-status-success",
-  Degraded: "bg-status-warning",
-  Down: "bg-status-danger",
-};
+interface MetricCardsProps {
+  overview: AnalyticsOverview;
+  query: AnalyticsQuery;
+  userId: string;
+}
 
-function DashboardOverviewContent() {
-  const { token, user } = useAuth();
-  const canCreateIncident =
-    user?.role === "Administrator" || user?.role === "Developer";
+function MetricCards({ overview, query, userId }: MetricCardsProps) {
+  const statusCount = (status: IncidentStatus) =>
+    overview.incidents_by_status.find((row) => row.status === status)?.count ?? 0;
+  const criticalTotal =
+    overview.incidents_by_severity.find((row) => row.severity === "Critical")
+      ?.count ?? 0;
+  const healthy =
+    overview.application_health.find((row) => row.health_status === "Healthy")
+      ?.count ?? 0;
+  const link = (overrides?: Parameters<typeof incidentsHref>[2]) =>
+    incidentsHref(query, userId, overrides);
 
-  const [metrics, setMetrics] = useState<OverviewMetrics | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  return (
+    <>
+      <StatCard
+        label="Applications"
+        value={overview.total_applications}
+        helper={`Active, ${healthy} reported healthy`}
+        href="/dashboard/applications"
+      />
+      <StatCard
+        label="Services"
+        value={overview.total_services}
+        helper="In active applications"
+      />
+      <StatCard
+        label="Total incidents"
+        value={overview.total_incidents}
+        helper={`${overview.resolution.unresolved_count} unresolved`}
+        href={link()}
+      />
+      <StatCard
+        label="Critical incidents"
+        value={overview.critical_unresolved_incidents}
+        helper={`Unresolved, of ${criticalTotal} critical in total`}
+        tone={overview.critical_unresolved_incidents > 0 ? "danger" : "neutral"}
+        href={link({ severity: "Critical" })}
+      />
+      <StatCard
+        label="Open incidents"
+        value={statusCount("Open")}
+        helper="Not yet being investigated"
+        tone={statusCount("Open") > 0 ? "danger" : "neutral"}
+        href={link({ status: "Open" })}
+      />
+      <StatCard
+        label="Investigating incidents"
+        value={statusCount("Investigating")}
+        helper="Work in progress"
+        tone={statusCount("Investigating") > 0 ? "warning" : "neutral"}
+        href={link({ status: "Investigating" })}
+      />
+      <StatCard
+        label="Resolved incidents"
+        value={statusCount("Resolved")}
+        helper="Awaiting closure"
+        tone={statusCount("Resolved") > 0 ? "success" : "neutral"}
+        href={link({ status: "Resolved" })}
+      />
+      <StatCard
+        label="Closed incidents"
+        value={statusCount("Closed")}
+        helper="Lifecycle complete"
+        href={link({ status: "Closed" })}
+      />
+    </>
+  );
+}
 
-  const loadOverview = useCallback(async () => {
-    if (!token) return;
-    setIsLoading(true);
-    setErrorMessage(null);
+function DashboardContent({
+  token,
+  user,
+}: {
+  token: string;
+  user: UserProfile;
+}) {
+  const isAdmin = user.role === "Administrator";
+  const [filters, setFilters] = useState(DEFAULT_DASHBOARD_FILTERS);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [applications, setApplications] = useState<Application[]>([]);
 
-    try {
-      const [
-        appsResp,
-        recentResp,
-        openResp,
-        investigatingResp,
-        resolvedResp,
-        criticalResp,
-        highResp,
-        mediumResp,
-        lowResp,
-      ] = await Promise.all([
-        fetchApplications(token, { page: 1, pageSize: 100 }),
-        fetchIncidents(token, {
-          page: 1,
-          pageSize: 5,
-          sortBy: "created_at",
-          sortOrder: "desc",
-        }),
-        fetchIncidents(token, { page: 1, pageSize: 1, status: "Open" }),
-        fetchIncidents(token, {
-          page: 1,
-          pageSize: 1,
-          status: "Investigating",
-        }),
-        fetchIncidents(token, { page: 1, pageSize: 1, status: "Resolved" }),
-        fetchIncidents(token, { page: 1, pageSize: 1, severity: "Critical" }),
-        fetchIncidents(token, { page: 1, pageSize: 1, severity: "High" }),
-        fetchIncidents(token, { page: 1, pageSize: 1, severity: "Medium" }),
-        fetchIncidents(token, { page: 1, pageSize: 1, severity: "Low" }),
-      ]);
-
-      const healthCounts: Record<HealthStatus, number> = {
-        Healthy: 0,
-        Degraded: 0,
-        Down: 0,
-      };
-      for (const app of appsResp.items) {
-        healthCounts[app.health_status] += 1;
-      }
-
-      setMetrics({
-        totalApplications: appsResp.total,
-        healthCounts,
-        totalIncidents: recentResp.total,
-        openIncidents: openResp.total,
-        investigatingIncidents: investigatingResp.total,
-        resolvedIncidents: resolvedResp.total,
-        severityCounts: {
-          Critical: criticalResp.total,
-          High: highResp.total,
-          Medium: mediumResp.total,
-          Low: lowResp.total,
-        },
-        recentIncidents: recentResp.items,
-        applications: appsResp.items.slice(0, 6),
-      });
-    } catch (error) {
-      setErrorMessage(
-        error instanceof ApiRequestError
-          ? error.message
-          : "Unable to load operational overview data."
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }, [token]);
+  const query = useMemo(() => toAnalyticsQuery(filters), [filters]);
+  const loadOverview = useCallback(
+    () => fetchAnalyticsOverview(token, query),
+    [query, token]
+  );
+  const overview = useApiQuery(loadOverview, refreshKey);
 
   useEffect(() => {
-    void loadOverview();
-  }, [loadOverview]);
-
-  if (!user) return null;
-
-  const recentColumns: DataTableColumn<Incident>[] = [
-    {
-      key: "number",
-      header: "Incident",
-      render: (inc) => (
-        <Link
-          href={`/dashboard/incidents/${inc.id}`}
-          className="cursor-pointer font-mono text-xs font-medium text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          {inc.incident_number}
-        </Link>
-      ),
-    },
-    {
-      key: "title",
-      header: "Summary",
-      render: (inc) => (
-        <div className="min-w-0">
-          <Link
-            href={`/dashboard/incidents/${inc.id}`}
-            className="line-clamp-1 cursor-pointer font-medium text-ink transition-colors duration-150 hover:text-accent"
-          >
-            {inc.title}
-          </Link>
-          <p className="text-xs text-ink-muted">{inc.application_name}</p>
-        </div>
-      ),
-    },
-    {
-      key: "severity",
-      header: "Severity",
-      render: (inc) => <SeverityBadge severity={inc.severity} />,
-    },
-    {
-      key: "status",
-      header: "Status",
-      render: (inc) => <IncidentStatusBadge status={inc.status} />,
-    },
-    {
-      key: "created",
-      header: "Reported",
-      align: "right",
-      render: (inc) => (
-        <span className="font-mono text-xs tabular-nums text-ink-muted">
-          {formatDate(inc.created_at)}
-        </span>
-      ),
-    },
-  ];
-
-  // Single highlight bar for Critical incidents; neutral ramp steps for lower tiers.
-  const severityRows: {
-    severity: IncidentSeverity;
-    barClass: string;
-  }[] = [
-    { severity: "Critical", barClass: "bg-status-danger" },
-    { severity: "High", barClass: "bg-accent" },
-    { severity: "Medium", barClass: "bg-ink-secondary" },
-    { severity: "Low", barClass: "bg-ink-muted/60" },
-  ];
+    let isCurrent = true;
+    fetchApplications(token, { page: 1, pageSize: 100 }).then(
+      (response) => {
+        if (isCurrent) setApplications(response.items);
+      },
+      () => {
+        // The filter keeps its "All applications" option; the panels report API failures.
+      }
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [token]);
 
   return (
     <DashboardShell breadcrumbs={[{ label: "Overview" }]}>
       <div className="space-y-6">
         <PageHeader
           title="Operations overview"
-          description={`Live application and incident status scoped to ${user.full_name}'s authorized workspace`}
+          description={
+            isAdmin
+              ? "Incidents, services, and activity across all applications"
+              : "Incidents, services, and activity in the applications assigned to you"
+          }
           badge={<StatusBadge role={user.role} />}
           actions={
             <>
               <button
                 type="button"
-                onClick={() => void loadOverview()}
-                disabled={isLoading}
+                onClick={() => setRefreshKey((key) => key + 1)}
+                disabled={overview.isLoading}
                 className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 rounded-lg border border-border-subtle bg-surface-elevated px-3.5 py-1.5 text-xs font-medium text-ink-secondary transition-colors duration-150 hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60"
               >
                 <RefreshCw
-                  className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`}
+                  className={`h-3.5 w-3.5 ${overview.isLoading ? "animate-spin" : ""}`}
                   strokeWidth={1.5}
                   aria-hidden="true"
                 />
                 <span>Refresh</span>
               </button>
-
-              {user.role === "Administrator" ? (
-                <Link
-                  href="/dashboard/users"
-                  className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 rounded-lg border border-border-subtle bg-surface-elevated px-3.5 py-1.5 text-xs font-medium text-ink-secondary transition-colors duration-150 hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                >
-                  <Users className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-                  <span>User management</span>
-                </Link>
-              ) : null}
-
-              {canCreateIncident ? (
+              {user.role !== "Viewer" ? (
                 <Link
                   href="/dashboard/incidents/new"
                   className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 rounded-lg bg-ink px-4 py-1.5 text-xs font-medium text-canvas shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors duration-150 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
@@ -237,286 +221,121 @@ function DashboardOverviewContent() {
           }
         />
 
-        {errorMessage ? (
-          <ErrorState
-            message={errorMessage}
-            onRetry={() => void loadOverview()}
+        <DashboardFilters
+          filters={filters}
+          applications={applications}
+          showAssignment={user.role === "Developer"}
+          onChange={setFilters}
+        />
+
+        <section aria-label="Key metrics" aria-busy={overview.isLoading}>
+          {overview.error ? (
+            <ErrorState message={overview.error} onRetry={overview.retry} />
+          ) : overview.data ? (
+            <div
+              className={`grid gap-4 transition-opacity duration-150 sm:grid-cols-2 lg:grid-cols-4 ${
+                overview.isLoading ? "opacity-50" : ""
+              }`}
+            >
+              <MetricCards
+                overview={overview.data}
+                query={query}
+                userId={user.id}
+              />
+            </div>
+          ) : (
+            <LoadingSkeleton rows={8} variant="cards" />
+          )}
+        </section>
+
+        <div className="grid gap-6 lg:grid-cols-12">
+          <IncidentTrendPanel
+            token={token}
+            query={query}
+            refreshKey={refreshKey}
+            className="lg:col-span-8"
           />
-        ) : null}
+          <ResolutionPanel query={overview} className="lg:col-span-4" />
+        </div>
 
-        {isLoading ? (
-          <>
-            <LoadingSkeleton rows={4} variant="cards" />
-            <div className="grid gap-6 lg:grid-cols-12">
-              <div className="lg:col-span-8">
-                <LoadingSkeleton variant="panel" />
-              </div>
-              <div className="lg:col-span-4">
-                <LoadingSkeleton variant="panel" />
-              </div>
-            </div>
-          </>
-        ) : metrics ? (
-          <>
-            <section
-              aria-label="Key Operational Metrics"
-              className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
-            >
-              <StatCard
-                label="Applications"
-                value={metrics.totalApplications}
-                helper={`${metrics.healthCounts.Healthy} healthy of ${metrics.totalApplications}`}
-                tone="accent"
-                href="/dashboard/applications"
-              />
-              <StatCard
-                label="Open incidents"
-                value={metrics.openIncidents}
-                helper={`${metrics.investigatingIncidents} investigating`}
-                tone={metrics.openIncidents > 0 ? "warning" : "neutral"}
-                href="/dashboard/incidents?status=Open"
-              />
-              <StatCard
-                label="Critical incidents"
-                value={metrics.severityCounts.Critical}
-                helper={
-                  metrics.totalIncidents > 0
-                    ? `${Math.round(
-                        (metrics.severityCounts.Critical /
-                          metrics.totalIncidents) *
-                          100
-                      )}% of ${metrics.totalIncidents} total`
-                    : "No incidents recorded"
-                }
-                tone={
-                  metrics.severityCounts.Critical > 0 ? "danger" : "neutral"
-                }
-                href="/dashboard/incidents?severity=Critical"
-              />
-              <StatCard
-                label="Resolved incidents"
-                value={metrics.resolvedIncidents}
-                helper={`Out of ${metrics.totalIncidents} total`}
-                tone="success"
-                href="/dashboard/incidents?status=Resolved"
-              />
-            </section>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <DashboardPanel title="Incidents by severity" query={overview}>
+            {(data) =>
+              data.total_incidents === 0 ? (
+                <EmptyState
+                  title="No incidents found"
+                  description="Severity counts appear once incidents match the filters"
+                />
+              ) : (
+                <DistributionBars
+                  rows={SEVERITY_BARS.map(({ severity, barClass }) => ({
+                    key: severity,
+                    name: severity,
+                    label: <SeverityBadge severity={severity} />,
+                    barClass,
+                    count:
+                      data.incidents_by_severity.find(
+                        (row) => row.severity === severity
+                      )?.count ?? 0,
+                  }))}
+                />
+              )
+            }
+          </DashboardPanel>
+          <DashboardPanel title="Incidents by status" query={overview}>
+            {(data) =>
+              data.total_incidents === 0 ? (
+                <EmptyState
+                  title="No incidents found"
+                  description="Status counts appear once incidents match the filters"
+                />
+              ) : (
+                <DistributionBars
+                  rows={STATUS_BARS.map(({ status, barClass }) => ({
+                    key: status,
+                    name: status,
+                    label: <IncidentStatusBadge status={status} />,
+                    barClass,
+                    count:
+                      data.incidents_by_status.find(
+                        (row) => row.status === status
+                      )?.count ?? 0,
+                  }))}
+                />
+              )
+            }
+          </DashboardPanel>
+        </div>
 
-            <div className="grid gap-6 lg:grid-cols-12">
-              <section
-                aria-label="Incident Severity Distribution"
-                className="flex flex-col justify-between rounded-xl border border-border-subtle bg-surface p-5 shadow-panel sm:p-6 lg:col-span-8"
-              >
-                <div className="flex items-center justify-between border-b border-border-subtle pb-4">
-                  <div>
-                    <h2 className="text-sm font-medium text-ink">
-                      Incident severity distribution
-                    </h2>
-                    <p className="mt-0.5 text-xs text-ink-muted">
-                      Share across {metrics.totalIncidents} authorized{" "}
-                      {metrics.totalIncidents === 1 ? "incident" : "incidents"}
-                    </p>
-                  </div>
-                  <Link
-                    href="/dashboard/incidents"
-                    className="cursor-pointer text-xs font-medium text-ink-secondary transition-colors duration-150 hover:text-ink"
-                  >
-                    Open queue →
-                  </Link>
-                </div>
-
-                {metrics.totalIncidents === 0 ? (
-                  <div className="mt-5">
-                    <EmptyState
-                      title="No incidents reported"
-                      description="Severity counts appear here when incidents exist under your assigned applications"
-                    />
-                  </div>
-                ) : (
-                  <div className="mt-5 flex flex-1 flex-col justify-between space-y-4">
-                    <div className="space-y-4">
-                      {severityRows.map(({ severity, barClass }) => {
-                        const count = metrics.severityCounts[severity];
-                        const pct =
-                          metrics.totalIncidents > 0
-                            ? Math.round((count / metrics.totalIncidents) * 100)
-                            : 0;
-                        return (
-                          <div key={severity} className="space-y-2">
-                            <div className="flex items-center justify-between text-xs">
-                              <span className="font-medium text-ink-secondary">
-                                {severity}
-                              </span>
-                              <span className="font-mono tabular-nums text-ink">
-                                {count}{" "}
-                                <span className="text-ink-muted">({pct}%)</span>
-                              </span>
-                            </div>
-                            <div className="h-2.5 w-full overflow-hidden rounded-sm bg-canvas">
-                              <div
-                                className={`h-full rounded-sm ${barClass}`}
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="flex items-center justify-between border-t border-border-subtle pt-3 font-mono text-[11px] tabular-nums text-ink-muted">
-                      <span>0%</span>
-                      <span>25%</span>
-                      <span>50%</span>
-                      <span>75%</span>
-                      <span>100%</span>
-                    </div>
-                  </div>
-                )}
-              </section>
-
-              <section
-                aria-label="Application Health Overview"
-                className="flex flex-col rounded-xl border border-border-subtle bg-surface p-5 shadow-panel sm:p-6 lg:col-span-4"
-              >
-                <div className="flex items-center justify-between border-b border-border-subtle pb-4">
-                  <div>
-                    <h2 className="text-sm font-medium text-ink">
-                      Application health
-                    </h2>
-                    <p className="mt-0.5 text-xs text-ink-muted">
-                      Manual status by service
-                    </p>
-                  </div>
-                  <Link
-                    href="/dashboard/applications"
-                    className="cursor-pointer text-xs font-medium text-ink-secondary transition-colors duration-150 hover:text-ink"
-                  >
-                    View all →
-                  </Link>
-                </div>
-
-                {metrics.totalApplications === 0 ? (
-                  <div className="mt-5">
-                    <EmptyState
-                      title="No applications visible"
-                      description={
-                        user.role === "Administrator"
-                          ? "Register an application to track services and incidents"
-                          : "Ask an Administrator to assign an application"
-                      }
-                    />
-                  </div>
-                ) : (
-                  <div className="mt-4 flex flex-1 flex-col justify-between gap-4">
-                    <div className="grid grid-cols-3 gap-2 rounded-lg border border-border-subtle bg-canvas p-3 text-center">
-                      <div>
-                        <p className="font-mono text-base font-medium tabular-nums text-status-success">
-                          {metrics.healthCounts.Healthy}
-                        </p>
-                        <p className="text-[11px] text-ink-muted">Healthy</p>
-                      </div>
-                      <div>
-                        <p className="font-mono text-base font-medium tabular-nums text-status-warning">
-                          {metrics.healthCounts.Degraded}
-                        </p>
-                        <p className="text-[11px] text-ink-muted">Degraded</p>
-                      </div>
-                      <div>
-                        <p className="font-mono text-base font-medium tabular-nums text-status-danger">
-                          {metrics.healthCounts.Down}
-                        </p>
-                        <p className="text-[11px] text-ink-muted">Down</p>
-                      </div>
-                    </div>
-
-                    <ul className="divide-y divide-border-subtle">
-                      {metrics.applications.map((app) => (
-                        <li
-                          key={app.id}
-                          className="flex h-10 items-center justify-between gap-3 text-xs"
-                        >
-                          <Link
-                            href={`/dashboard/applications/${app.id}`}
-                            className="flex min-w-0 cursor-pointer items-center gap-2 font-medium text-ink-secondary transition-colors duration-150 hover:text-ink"
-                          >
-                            <span
-                              aria-hidden="true"
-                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                                HEALTH_DOT[app.health_status]
-                              }`}
-                            />
-                            <span className="truncate">{app.name}</span>
-                          </Link>
-                          <span className="shrink-0 font-mono text-[11px] text-ink-muted">
-                            {app.environment}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </section>
-            </div>
-
-            <section
-              aria-label="Recent Incidents"
-              className="rounded-xl border border-border-subtle bg-surface p-5 shadow-panel sm:p-6"
-            >
-              <div className="mb-4 flex items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-sm font-medium text-ink">
-                    Recent incidents
-                  </h2>
-                  <p className="mt-0.5 text-xs text-ink-muted">
-                    Latest incidents reported in your workspace
-                  </p>
-                </div>
-                <Link
-                  href="/dashboard/incidents"
-                  className="cursor-pointer text-xs font-medium text-ink-secondary transition-colors duration-150 hover:text-ink"
-                >
-                  View all incidents →
-                </Link>
-              </div>
-
-              <DataTable
-                columns={recentColumns}
-                rows={metrics.recentIncidents}
-                getRowKey={(inc) => inc.id}
-                emptyState={
-                  <EmptyState
-                    title="No incidents in queue"
-                    description="Your authorized applications currently have zero reported incidents"
-                    action={
-                      canCreateIncident ? (
-                        <Link
-                          href="/dashboard/incidents/new"
-                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-ink px-3.5 py-2 text-xs font-medium text-canvas hover:bg-white"
-                        >
-                          <Plus
-                            className="h-3.5 w-3.5"
-                            strokeWidth={1.5}
-                            aria-hidden="true"
-                          />
-                          <span>Report incident</span>
-                        </Link>
-                      ) : undefined
-                    }
-                  />
-                }
-              />
-            </section>
-          </>
-        ) : null}
+        <ApplicationOverviewPanel
+          token={token}
+          query={query}
+          refreshKey={refreshKey}
+          isAdmin={isAdmin}
+        />
+        <RecentIncidentsPanel
+          token={token}
+          userId={user.id}
+          query={query}
+          refreshKey={refreshKey}
+          incidentsHref={incidentsHref(query, user.id)}
+        />
+        <RecentActivityPanel token={token} query={query} refreshKey={refreshKey} />
       </div>
     </DashboardShell>
   );
 }
 
+function DashboardGate() {
+  const { token, user } = useAuth();
+  if (!token || !user) return null;
+  return <DashboardContent token={token} user={user} />;
+}
+
 export default function DashboardPage() {
   return (
     <ProtectedRoute>
-      <DashboardOverviewContent />
+      <DashboardGate />
     </ProtectedRoute>
   );
 }

@@ -5,7 +5,7 @@ import { UserAvatar } from "@/components/ui/UserAvatar";
 import { formatDateTime } from "@/lib/formatters";
 import type { IncidentHistoryEntry } from "@/types/operations";
 
-const ACTION_LABELS: Record<string, string> = {
+export const INCIDENT_ACTION_LABELS: Record<string, string> = {
   created: "Incident reported",
   assigned: "Developer assigned",
   unassigned: "Assignment cleared",
@@ -63,7 +63,7 @@ export function ActivityTimeline({
                 </span>
                 <StatusBadge role={entry.actor_role} />
                 <span className="rounded-md border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] font-medium text-sky-200">
-                  {ACTION_LABELS[entry.action] ?? entry.action}
+                  {INCIDENT_ACTION_LABELS[entry.action] ?? entry.action}
                 </span>
               </div>
               <span className="inline-flex items-center gap-1 font-mono text-[11px] text-ink-muted">

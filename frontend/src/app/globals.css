@@ -17,6 +17,12 @@
   --status-success: #4cc38a;
   --status-warning: #e5a93b;
   --status-danger: #e5484d;
+  /* Bar fills: darker steps of the badge hues, checked for colour-blind separation. */
+  --chart-danger: #d8464b;
+  --chart-warning: #c98500;
+  --chart-info: #3987e5;
+  --chart-success: #2f9e6b;
+  --chart-neutral: #7a7a84;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 

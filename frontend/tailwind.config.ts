@@ -22,6 +22,11 @@ const config: Config = {
         "status-success": "var(--status-success)",
         "status-warning": "var(--status-warning)",
         "status-danger": "var(--status-danger)",
+        "chart-danger": "var(--chart-danger)",
+        "chart-warning": "var(--chart-warning)",
+        "chart-info": "var(--chart-info)",
+        "chart-success": "var(--chart-success)",
+        "chart-neutral": "var(--chart-neutral)",
       },
       boxShadow: {
         panel: "inset 0 1px 0 rgba(255, 255, 255, 0.04)",

@@ -42,7 +42,7 @@ export function DashboardShell({ children, breadcrumbs }: DashboardShellProps) {
   }
 
   return (
-    <div className="flex min-h-screen w-full overflow-x-hidden bg-canvas">
+    <div className="flex min-h-screen w-full overflow-x-clip bg-canvas">
       <AppSidebar
         userRole={user?.role ?? "Viewer"}
         collapsed={collapsed}
