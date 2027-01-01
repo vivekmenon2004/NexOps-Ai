@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from app.api.v1.endpoints import (
     analytics,
     applications,
+    assistant,
     auth,
     health,
     incidents,
@@ -24,3 +25,4 @@ api_router.include_router(incidents.router)
 api_router.include_router(logs.router)
 api_router.include_router(analytics.router)
 api_router.include_router(knowledge.router)
+api_router.include_router(assistant.router)

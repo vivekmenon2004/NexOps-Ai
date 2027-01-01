@@ -1,7 +1,21 @@
 """Shared helpers for knowledge base tests."""
 
-from app.models.knowledge import EMBEDDING_DIMENSION
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.core.config import Settings
+from app.models.application import Application
+from app.models.knowledge import EMBEDDING_DIMENSION, DocumentChunk
+from app.models.user import User
 from app.services.knowledge.embeddings import EmbeddingError
+from app.services.knowledge.processing import claim_next_document, process_document
+from app.services.knowledge.storage import get_document_storage
 
 _TOPICS = ("database", "network", "payment")
 
@@ -54,8 +68,85 @@ class FakeEmbeddingProvider:
         return counts + [0.1] + [0.0] * (EMBEDDING_DIMENSION - len(_TOPICS) - 1)
 
     def generate_embedding(self, text: str) -> list[float]:
+        return self.generate_query_embeddings([text])[0]
+
+    def generate_query_embeddings(self, texts: list[str]) -> list[list[float]]:
         self.queries += 1
-        return self._vector(text)
+        return [self._vector(text) for text in texts]
 
     def generate_embeddings(self, texts: list[str], *, title: str) -> list[list[float]]:
         return [self._vector(text) for text in texts]
+
+
+BASE = "/api/v1/knowledge"
+UNSET: Any = object()
+
+
+@dataclass
+class World:
+    """Users, two applications, and helpers. Only Payments is assigned to dev and viewer."""
+
+    client: TestClient
+    db: Session
+    factory: sessionmaker[Session]
+    settings: Settings
+    headers: Callable[[User], dict[str, str]]
+    admin: User
+    dev: User
+    dev_two: User
+    viewer: User
+    newcomer: User
+    payments: Application
+    reporting: Application
+    provider: FakeEmbeddingProvider = field(default_factory=FakeEmbeddingProvider)
+
+    def call(self, user: User, method: str, path: str, expected: int = 200, **kw: Any) -> Any:
+        response = self.client.request(
+            method, f"{BASE}{path}", headers=self.headers(user), **kw
+        )
+        assert response.status_code == expected, response.text
+        return response.json() if "json" in response.headers["content-type"] else response
+
+    def upload(
+        self,
+        user: User,
+        *,
+        name: str = "guide.md",
+        data: bytes = b"# Database\nRestart the database.",
+        content_type: str = "application/octet-stream",
+        app: Application | None = UNSET,
+        title: str | None = None,
+        expected: int = 201,
+    ) -> Any:
+        application = self.payments if app is UNSET else app
+        form = {"title": title} if title else {}
+        if application is not None:
+            form["application_id"] = str(application.id)
+        return self.call(
+            user, "POST", "/documents", expected,
+            data=form, files={"file": (name, data, content_type)},
+        )
+
+    def work(self, provider: FakeEmbeddingProvider | None = UNSET) -> int:
+        """Process everything that is queued, as the background worker would."""
+        count = 0
+        while True:
+            with self.factory() as db:
+                job = claim_next_document(db)
+            if job is None:
+                self.db.expire_all()
+                return count
+            process_document(
+                self.factory, job,
+                storage=get_document_storage(self.settings),
+                provider=self.provider if provider is UNSET else provider,
+                settings=self.settings,
+            )
+            count += 1
+
+    def files(self) -> list[Path]:
+        return [p for p in Path(self.settings.knowledge_storage_dir).rglob("*") if p.is_file()]
+
+    def chunk_count(self) -> int:
+        self.db.expire_all()
+        return self.db.scalar(select(func.count(DocumentChunk.id))) or 0

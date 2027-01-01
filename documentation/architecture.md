@@ -1,6 +1,6 @@
 # NexOps AI — Architecture
 
-This document describes the architecture of **NexOps AI** as of Phase 5.
+This document describes the architecture of **NexOps AI** as of Phase 6.
 
 ## 1. High-Level Overview
 
@@ -23,7 +23,7 @@ Browser (Host)
                              (Volume: nexops_pgdata)
 
 backend ──► volumes nexops_incident_logs, nexops_knowledge_documents
-backend ──► https://generativelanguage.googleapis.com (embeddings, if configured)
+backend ──► https://generativelanguage.googleapis.com (embeddings and answers, if configured)
 ```
 
 ---
@@ -46,6 +46,7 @@ backend ──► https://generativelanguage.googleapis.com (embeddings, if conf
 - **Configuration**: `app/core/config.py` uses `pydantic-settings` (`BaseSettings`) to validate required environment variables on startup (including PostgreSQL URL format validation and rejecting wildcard `*` CORS in `production`).
 - **Logging & Error Handling**:
   - `app/core/logging.py` outputs single-line structured JSON logs to `stdout`.
+  - `app/core/request_context.py` gives every request an ID, which appears in its log records and in the `X-Request-ID` response header.
   - `app/core/exceptions.py` catches `HTTPException`, `RequestValidationError`, and unhandled `Exception` instances, returning sanitized JSON responses without exposing stack traces, internal hostnames, or database credentials.
 - **Database Layer**:
   - `app/db/base.py` defines the SQLAlchemy 2 `DeclarativeBase` with standardized constraint naming conventions.
@@ -67,7 +68,7 @@ backend ──► https://generativelanguage.googleapis.com (embeddings, if conf
 
 ---
 
-Tables: `users`, `revoked_tokens`, `applications`, `application_users`, `application_services`, `incidents`, `incident_comments`, `incident_history`, `incident_logs`, `knowledge_documents`, `document_chunks`.
+Tables: `users`, `revoked_tokens`, `applications`, `application_users`, `application_services`, `incidents`, `incident_comments`, `incident_history`, `incident_logs`, `knowledge_documents`, `document_chunks`, `conversations`, `chat_messages`, `chat_message_sources`.
 
 ---
 
@@ -154,7 +155,64 @@ Upload ─► validate ─► store file ─► knowledge_documents (Pending)
 
 ---
 
-## 8. Docker Compose Communication
+## 8. AI Assistant (RAG)
+
+The code is in `app/services/assistant/`, and retrieval is in `app/services/knowledge/search.py`.
+
+```text
+Question ─► authenticate, check conversation owner and scope
+         ─► embed question (same model as the documents)
+         ─► permission-filtered vector search ─► nothing relevant? fixed "not found" answer
+         ─► build context ─► Gemini (JSON output) ─► validate citations
+         ─► check permissions again ─► save question and answer
+```
+
+| Module | Responsibility |
+| --- | --- |
+| `answering.py` | Runs the steps for one question |
+| `context.py` | System instruction, output schema, and context size |
+| `generation.py` | `TextGenerator` interface and Gemini implementation |
+| `citations.py` | Citation checks and excerpts |
+| `conversations.py` | Ownership, history, and storage |
+
+### Retrieval
+
+- Up to 8 chunks with a similarity of at least 0.62 are used. In tests with `gemini-embedding-2`, relevant text scored 0.68 to 0.84 and unrelated text at most 0.65. The threshold is specific to the model.
+- For a follow-up question, the previous question and the new one are also embedded together, in the same request. Each chunk keeps its best score.
+- Gemini is not called for an answer when no chunk qualifies.
+
+### Generation
+
+- Answers use the Gemini Interactions API through the `google-genai` SDK, with `store=false` and without tools.
+- The default model is `gemini-3.5-flash-lite`. In December 2026, larger models on the free tier mostly timed out or returned `503`. The fallback, `gemini-helium`, is tried once after a timeout or failed retries.
+- The model returns JSON with `sources_sufficient`, `answer`, and `general_guidance`. Any other output is an error.
+
+### Grounding and citations
+
+- Sources are labelled `S1`, `S2`, and so on. IDs that were not supplied are removed. The rest are numbered by first appearance.
+- An answer without a valid citation is replaced by the "not found" answer. Advice that does not come from the documents is shown separately and labelled.
+- Pages, sections, and excerpts come from the stored chunk, never from the model.
+
+### Untrusted content
+
+- The question, history, and sources are sent as JSON values, so document text cannot pose as another part of the input. The system instruction tells the model to treat them as data. This reduces prompt injection but cannot rule it out.
+- The model has no tools and no database access. It receives only chunks the user can read, so an injected instruction cannot reach anything else.
+- The frontend does not render images or links from answers, because injected text could use them to send data to another site.
+
+### Conversations and permissions
+
+- Only the owner can access a conversation. Other users, including Administrators, get `404`.
+- Permissions are checked for each question, and again before the answer is saved.
+- `chat_message_sources` records every chunk the model received. An answer is hidden, and left out of later requests, while its owner cannot read all of those documents, or once a cited document is deleted. The user's own questions stay visible.
+- Titles come from the current document. Sources whose file was replaced after the answer are marked.
+
+### Logging
+
+Records contain the request, user, and conversation IDs, chunk and citation counts, durations, the model, and an error category. Questions, answers, document text, and keys are not logged.
+
+---
+
+## 9. Docker Compose Communication
 
 - `db` is reachable from `backend` at hostname `db:5432`.
 - `backend` is reachable from `frontend` server-side code at `http://backend:8000`.

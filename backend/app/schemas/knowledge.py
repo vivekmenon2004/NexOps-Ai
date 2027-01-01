@@ -105,6 +105,8 @@ class KnowledgeSearchRequest(BaseModel):
 class KnowledgeSearchResult(BaseModel):
     """Matching passage with its source."""
 
+    model_config = ConfigDict(from_attributes=True)
+
     chunk_id: uuid.UUID
     chunk_index: int
     content: str

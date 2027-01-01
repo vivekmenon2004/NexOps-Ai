@@ -41,6 +41,8 @@ from app.models.application import (  # noqa: E402
     ServiceType,
 )
 from app.models.user import User, UserRole  # noqa: E402
+from app.api.v1.endpoints.knowledge import get_query_embedding_provider  # noqa: E402
+from tests.knowledge_helpers import World  # noqa: E402
 
 
 @pytest.fixture
@@ -297,3 +299,30 @@ def service_factory(db_session: Session) -> Callable[..., ApplicationService]:
         return service
 
     return _create_service
+
+
+@pytest.fixture
+def world(
+    client: TestClient,
+    db_engine: Engine,
+    db_session: Session,
+    test_settings: Settings,
+    user_factory: Callable[..., User],
+    application_factory: Callable[..., Application],
+    auth_headers_for: Callable[[User], dict[str, str]],
+) -> World:
+    admin = user_factory(full_name="Ada Admin", role=UserRole.ADMINISTRATOR)
+    dev = user_factory(full_name="Dev One", role=UserRole.DEVELOPER)
+    dev_two = user_factory(full_name="Dev Two", role=UserRole.DEVELOPER)
+    viewer = user_factory(full_name="View One", role=UserRole.VIEWER)
+    newcomer = user_factory(full_name="New Comer", role=UserRole.VIEWER)
+    payments = application_factory(
+        created_by=admin, name="Payments", assigned_users=[dev, dev_two, viewer]
+    )
+    reporting = application_factory(created_by=admin, name="Reporting")
+    world = World(
+        client, db_session, sessionmaker(bind=db_engine), test_settings, auth_headers_for,
+        admin, dev, dev_two, viewer, newcomer, payments, reporting,
+    )
+    client.app.dependency_overrides[get_query_embedding_provider] = lambda: world.provider
+    return world

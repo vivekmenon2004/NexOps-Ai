@@ -5,6 +5,8 @@ import logging
 import sys
 from datetime import datetime, timezone
 
+from app.core.request_context import request_id_var
+
 
 class JsonLogFormatter(logging.Formatter):
     """Format log records as single-line JSON for container and log aggregator ingestion."""
@@ -16,6 +18,10 @@ class JsonLogFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
         }
+        if request_id := request_id_var.get():
+            payload["request_id"] = request_id
+        # Passed as extra={"fields": {...}}.
+        payload.update(getattr(record, "fields", {}))
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
         return json.dumps(payload, default=str)

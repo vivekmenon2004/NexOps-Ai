@@ -9,6 +9,7 @@ import {
   BookOpen,
   Boxes,
   LayoutDashboard,
+  MessagesSquare,
   PanelLeftClose,
   PanelLeftOpen,
   Sparkles,
@@ -38,6 +39,7 @@ const OPERATIONS_ITEMS: NavItem[] = [
   { label: "Applications", href: "/dashboard/applications", icon: Boxes },
   { label: "Incidents", href: "/dashboard/incidents", icon: AlertOctagon },
   { label: "Knowledge Base", href: "/dashboard/knowledge", icon: BookOpen },
+  { label: "AI Assistant", href: "/dashboard/assistant", icon: MessagesSquare },
 ];
 
 const UPCOMING_ITEMS = [

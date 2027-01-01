@@ -10,6 +10,7 @@ import { ErrorState } from "@/components/ui/ErrorState";
 import { FilterDropdown } from "@/components/ui/FilterDropdown";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { ApiRequestError } from "@/lib/auth-api";
+import { formatSourceLocation } from "@/lib/formatters";
 import { searchKnowledge } from "@/lib/knowledge-api";
 import type { KnowledgeSearchResult } from "@/types/knowledge";
 import type { Application } from "@/types/operations";
@@ -20,21 +21,8 @@ interface KnowledgeSearchPanelProps {
   isConfigured: boolean;
 }
 
-function describeLocation(result: KnowledgeSearchResult): string | null {
-  const parts: string[] = [];
-  if (result.page_start !== null) {
-    parts.push(
-      result.page_end !== null && result.page_end !== result.page_start
-        ? `Pages ${result.page_start}-${result.page_end}`
-        : `Page ${result.page_start}`
-    );
-  }
-  if (result.section) parts.push(`Section: ${result.section}`);
-  return parts.length > 0 ? parts.join(", ") : null;
-}
-
 function SearchResult({ result }: { result: KnowledgeSearchResult }) {
-  const location = describeLocation(result);
+  const location = formatSourceLocation(result);
   return (
     <li className="rounded-lg border border-border-subtle bg-canvas p-4">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">

@@ -84,3 +84,21 @@ export function formatDuration(totalSeconds: number): string {
   const rest = hours % 24;
   return `${Math.floor(hours / 24)}d${rest ? ` ${rest}h` : ""}`;
 }
+
+/** Describes where a passage is in its document, or returns null if that is unknown. */
+export function formatSourceLocation(source: {
+  page_start: number | null;
+  page_end: number | null;
+  section: string | null;
+}): string | null {
+  const parts: string[] = [];
+  if (source.page_start !== null) {
+    parts.push(
+      source.page_end !== null && source.page_end !== source.page_start
+        ? `Pages ${source.page_start}-${source.page_end}`
+        : `Page ${source.page_start}`
+    );
+  }
+  if (source.section) parts.push(`Section: ${source.section}`);
+  return parts.length > 0 ? parts.join(", ") : null;
+}

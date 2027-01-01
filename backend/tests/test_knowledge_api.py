@@ -1,126 +1,19 @@
 """API, worker, access-control, and vector search tests for the knowledge base."""
 
-from collections.abc import Callable
-from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import Engine, func, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from app.api.v1.endpoints.knowledge import get_query_embedding_provider
-from app.core.config import Settings
-from app.models.application import Application, ApplicationUser
+from app.models.application import ApplicationUser
 from app.models.knowledge import DocumentChunk, DocumentStatus, KnowledgeDocument
 from app.models.user import User, UserRole
 from app.services.knowledge.processing import claim_next_document, process_document
 from app.services.knowledge.storage import get_document_storage
-from tests.knowledge_helpers import FakeEmbeddingProvider, make_pdf
-
-BASE = "/api/v1/knowledge"
-UNSET: Any = object()
-
-
-@dataclass
-class World:
-    """Users, two applications, and helpers. Only Payments is assigned to dev and viewer."""
-
-    client: TestClient
-    db: Session
-    factory: sessionmaker[Session]
-    settings: Settings
-    headers: Callable[[User], dict[str, str]]
-    admin: User
-    dev: User
-    dev_two: User
-    viewer: User
-    newcomer: User
-    payments: Application
-    reporting: Application
-    provider: FakeEmbeddingProvider = field(default_factory=FakeEmbeddingProvider)
-
-    def call(self, user: User, method: str, path: str, expected: int = 200, **kw: Any) -> Any:
-        response = self.client.request(
-            method, f"{BASE}{path}", headers=self.headers(user), **kw
-        )
-        assert response.status_code == expected, response.text
-        return response.json() if "json" in response.headers["content-type"] else response
-
-    def upload(
-        self,
-        user: User,
-        *,
-        name: str = "guide.md",
-        data: bytes = b"# Database\nRestart the database.",
-        content_type: str = "application/octet-stream",
-        app: Application | None = UNSET,
-        title: str | None = None,
-        expected: int = 201,
-    ) -> Any:
-        application = self.payments if app is UNSET else app
-        form = {"title": title} if title else {}
-        if application is not None:
-            form["application_id"] = str(application.id)
-        return self.call(
-            user, "POST", "/documents", expected,
-            data=form, files={"file": (name, data, content_type)},
-        )
-
-    def work(self, provider: FakeEmbeddingProvider | None = UNSET) -> int:
-        """Process everything that is queued, as the background worker would."""
-        count = 0
-        while True:
-            with self.factory() as db:
-                job = claim_next_document(db)
-            if job is None:
-                self.db.expire_all()
-                return count
-            process_document(
-                self.factory, job,
-                storage=get_document_storage(self.settings),
-                provider=self.provider if provider is UNSET else provider,
-                settings=self.settings,
-            )
-            count += 1
-
-    def files(self) -> list[Path]:
-        return [p for p in Path(self.settings.knowledge_storage_dir).rglob("*") if p.is_file()]
-
-    def chunk_count(self) -> int:
-        self.db.expire_all()
-        return self.db.scalar(select(func.count(DocumentChunk.id))) or 0
-
-
-@pytest.fixture
-def world(
-    client: TestClient,
-    db_engine: Engine,
-    db_session: Session,
-    test_settings: Settings,
-    user_factory: Callable[..., User],
-    application_factory: Callable[..., Application],
-    auth_headers_for: Callable[[User], dict[str, str]],
-) -> World:
-    admin = user_factory(full_name="Ada Admin", role=UserRole.ADMINISTRATOR)
-    dev = user_factory(full_name="Dev One", role=UserRole.DEVELOPER)
-    dev_two = user_factory(full_name="Dev Two", role=UserRole.DEVELOPER)
-    viewer = user_factory(full_name="View One", role=UserRole.VIEWER)
-    newcomer = user_factory(full_name="New Comer", role=UserRole.VIEWER)
-    payments = application_factory(
-        created_by=admin, name="Payments", assigned_users=[dev, dev_two, viewer]
-    )
-    reporting = application_factory(created_by=admin, name="Reporting")
-    world = World(
-        client, db_session, sessionmaker(bind=db_engine), test_settings, auth_headers_for,
-        admin, dev, dev_two, viewer, newcomer, payments, reporting,
-    )
-    client.app.dependency_overrides[get_query_embedding_provider] = lambda: world.provider
-    return world
-
+from tests.knowledge_helpers import BASE, FakeEmbeddingProvider, World, make_pdf
 
 # --- Upload validation --------------------------------------------------------------------
 

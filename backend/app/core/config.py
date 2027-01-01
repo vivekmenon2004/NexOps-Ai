@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "NexOps AI"
-    app_version: str = "0.5.0"
+    app_version: str = "0.6.0"
     environment: Literal["development", "staging", "production", "test"] = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
@@ -52,6 +52,19 @@ class Settings(BaseSettings):
     gemini_embedding_batch_size: int = Field(default=32, ge=1, le=100)
     gemini_timeout_seconds: float = Field(default=30, gt=0, le=60)
     gemini_max_retries: int = Field(default=4, ge=0, le=6)
+
+    gemini_generation_model: str = Field(default="gemini-3.5-flash-lite", min_length=1)
+    gemini_fallback_model: str | None = "gemini-helium"
+    gemini_thinking_level: Literal["minimal", "low", "medium", "high"] = "low"
+    gemini_temperature: float | None = Field(default=None, ge=0, le=2)
+    gemini_max_output_tokens: int = Field(default=8192, ge=256, le=65536)
+    gemini_generation_timeout_seconds: float = Field(default=25, ge=1, le=120)
+    gemini_generation_max_retries: int = Field(default=2, ge=0, le=4)
+
+    rag_result_limit: int = Field(default=8, ge=1, le=20)
+    rag_min_similarity: float = Field(default=0.62, ge=0, le=1)
+    rag_max_context_characters: int = Field(default=30_000, ge=1000, le=200_000)
+    rag_history_messages: int = Field(default=6, ge=0, le=20)
 
     @field_validator("database_url")
     @classmethod
@@ -132,6 +145,12 @@ class Settings(BaseSettings):
         if value is None or not value.get_secret_value().strip():
             return None
         return SecretStr(value.get_secret_value().strip())
+
+    @field_validator("gemini_fallback_model", "gemini_temperature", mode="before")
+    @classmethod
+    def blank_means_unset(cls, value: object) -> object:
+        """Let optional settings be switched off with an empty value."""
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("gemini_embedding_model")
     @classmethod

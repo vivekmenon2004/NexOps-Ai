@@ -8,6 +8,13 @@ from app.models.application import (
     HealthStatus,
     ServiceType,
 )
+from app.models.conversation import (
+    AnswerOutcome,
+    ChatMessage,
+    ChatMessageSource,
+    Conversation,
+    MessageRole,
+)
 from app.models.incident import (
     Incident,
     IncidentComment,
@@ -25,10 +32,14 @@ from app.models.knowledge import (
 from app.models.user import RevokedToken, User, UserRole
 
 __all__ = [
+    "AnswerOutcome",
     "Application",
     "ApplicationEnvironment",
     "ApplicationService",
     "ApplicationUser",
+    "ChatMessage",
+    "ChatMessageSource",
+    "Conversation",
     "DocumentChunk",
     "DocumentFileType",
     "DocumentStatus",
@@ -40,6 +51,7 @@ __all__ = [
     "IncidentSeverity",
     "IncidentStatus",
     "KnowledgeDocument",
+    "MessageRole",
     "RevokedToken",
     "ServiceType",
     "User",

@@ -2,8 +2,8 @@
 
 NexOps AI is an enterprise-oriented platform designed to help IT teams investigate application failures, analyse technical logs, retrieve technical knowledge using Retrieval-Augmented Generation (RAG), integrate external tools via the Model Context Protocol (MCP), and manage incidents.
 
-> **Current status: Phase 5 complete (Knowledge Base and Document Processing)**
-> Implemented: authentication and role-based access control, application and service management, incident management with comments, audit history and log files, an analytics dashboard, and a knowledge base with semantic search. RAG answers, MCP integrations, and Gemini-based investigation are planned for later phases.
+> **Current status: Phase 6 complete (RAG Assistant with Gemini)**
+> Implemented: authentication and role-based access control, application and service management, incident management with comments, audit history and log files, an analytics dashboard, a knowledge base with semantic search, and an AI assistant that answers questions from it with citations. AI log analysis and MCP integrations are planned for later phases.
 
 ---
 
@@ -12,7 +12,7 @@ NexOps AI is an enterprise-oriented platform designed to help IT teams investiga
 | Layer | Technology |
 | --- | --- |
 | **Frontend** | Next.js 15 (App Router), React 19, TypeScript (strict mode), Tailwind CSS, ESLint |
-| **Backend** | Python 3.12, FastAPI, Pydantic Settings, SQLAlchemy 2, `psycopg` (v3), Alembic, Pytest |
+| **Backend** | Python 3.12, FastAPI, Pydantic Settings, SQLAlchemy 2, `psycopg` (v3), Alembic, Google Gen AI SDK, Pytest |
 | **Database** | PostgreSQL 17 (`pgvector/pgvector:pg17` Docker image) |
 | **Infrastructure** | Docker, Docker Compose, Git |
 
@@ -24,18 +24,18 @@ NexOps AI is an enterprise-oriented platform designed to help IT teams investiga
 NexOps AI/
 ├── backend/
 │   ├── app/
-│   │   ├── api/v1/endpoints/   # auth, users, applications, services, incidents, logs, analytics, knowledge, health
+│   │   ├── api/v1/endpoints/   # auth, users, applications, services, incidents, logs, analytics, knowledge, assistant, health
 │   │   ├── api/dependencies/   # Authentication and role guards
 │   │   ├── cli/create_admin.py # Creates or promotes an Administrator
 │   │   ├── core/               # Settings, security, logging, exception handlers
 │   │   ├── db/                 # SQLAlchemy base and session
 │   │   ├── models/  schemas/   # ORM models and API schemas
-│   │   └── services/           # Business rules, authorization, analytics; knowledge/ holds the document pipeline
+│   │   └── services/           # Business rules, authorization, analytics; knowledge/ (documents) and assistant/ (answers)
 │   ├── migrations/             # Alembic revisions
 │   └── tests/
 ├── frontend/src/
 │   ├── app/                    # Next.js routes (login, register, dashboard/...)
-│   ├── components/             # auth, dashboard, knowledge, layout, operations, ui
+│   ├── components/             # assistant, auth, dashboard, knowledge, layout, operations, ui
 │   ├── context/  hooks/        # Auth and toast providers, data-loading hooks
 │   ├── lib/                    # Typed API clients and formatters
 │   └── types/
@@ -118,6 +118,55 @@ Organization-wide documents can be read by anyone assigned to at least one appli
 | `POST /search` | Find relevant chunks with their sources |
 
 Settings are listed in [.env.example](.env.example). The design is described in [documentation/architecture.md](documentation/architecture.md).
+
+---
+
+## AI Assistant
+
+**AI Assistant** in the sidebar answers technical questions from the documents the user can read. Every answer cites its sources. If the documents do not contain the answer, the assistant says so. It is read-only: it cannot change data or run commands.
+
+It uses the same `GEMINI_API_KEY` as the knowledge base. The question, up to six earlier messages, and the retrieved excerpts are sent to Google, with storage of the request switched off. How Google may use this data depends on your plan; see the [Gemini API terms](https://ai.google.dev/gemini-api/terms).
+
+### API
+
+| Endpoint (`/api/v1/ai`) | Purpose |
+| --- | --- |
+| `GET /status` | Whether a Gemini key is configured |
+| `POST /conversations` | Start a conversation, optionally limited to one `application_id` |
+| `GET /conversations` | List your conversations (paginated) |
+| `GET /conversations/{id}` | A conversation with its messages and sources |
+| `DELETE /conversations/{id}` | Delete a conversation permanently |
+| `POST /conversations/{id}/messages` | Ask a `question` and get the answer |
+
+Conversations are private. Nobody else can open them, including Administrators.
+
+| Status | Meaning |
+| --- | --- |
+| `403` | The conversation is limited to an application you can no longer access |
+| `404` | The conversation does not exist or is not yours |
+| `409` | The conversation is full (200 messages), or its documents changed while the answer was prepared |
+| `503` | Gemini is not configured, unavailable, too slow, or over its quota |
+
+After an error, neither the question nor an answer is saved.
+
+### Settings
+
+All are optional. The defaults are in [.env.example](.env.example).
+
+| Variable | Purpose |
+| --- | --- |
+| `GEMINI_GENERATION_MODEL` | Model that writes answers |
+| `GEMINI_FALLBACK_MODEL` | Tried once when the main model fails; empty switches it off |
+| `GEMINI_THINKING_LEVEL` | `minimal`, `low`, `medium`, or `high` |
+| `GEMINI_TEMPERATURE` | Sent only when set |
+| `GEMINI_MAX_OUTPUT_TOKENS` | Output limit, including thinking |
+| `GEMINI_GENERATION_TIMEOUT_SECONDS`, `GEMINI_GENERATION_MAX_RETRIES` | Limits per attempt and for retries |
+| `RAG_RESULT_LIMIT` | Chunks retrieved per question |
+| `RAG_MIN_SIMILARITY` | Lowest similarity to use a chunk. Raise it if answers use unrelated documents, lower it if relevant ones are missed |
+| `RAG_MAX_CONTEXT_CHARACTERS` | Total document text sent to Gemini |
+| `RAG_HISTORY_MESSAGES` | Earlier messages used to understand follow-up questions |
+
+Apply changes to `.env` with `docker compose up -d backend`.
 
 ---
 
@@ -205,7 +254,7 @@ Run inside the `backend` container:
 docker compose exec backend pytest
 ```
 
-Tests use in-memory SQLite by default. To run them on PostgreSQL, set `TEST_DATABASE_URL` to a **disposable** database whose name ends in `_test`; its tables are dropped after every test. Vector search and migration tests run only on PostgreSQL. Embeddings are mocked, so no Gemini key is needed.
+Tests use in-memory SQLite by default. To run them on PostgreSQL, set `TEST_DATABASE_URL` to a **disposable** database whose name ends in `_test`; its tables are dropped after every test. Vector search and migration tests run only on PostgreSQL. Gemini is mocked, so no key is needed.
 
 ### Frontend Checks (TypeScript, ESLint, Production Build)
 Run in `frontend/`:
@@ -247,7 +296,11 @@ docker compose up -d --build
 
 ## Known Limitations
 
-- No RAG answers, MCP integration, or AI investigation yet.
+- No AI log analysis, incident investigation, or MCP integration yet.
+- AI answers can be wrong. A citation proves that the source exists and was supplied, not that the statement matches it.
+- Answers arrive as a whole, not word by word. When Gemini is overloaded, they can take a minute or fail.
+- There is no limit on questions per user, so one user can use up the Gemini quota.
+- Retrieval uses semantic similarity only. Exact terms, such as error codes, may be missed.
 - Scanned PDFs are rejected because there is no OCR. Complex PDF layouts, such as tables, may lose their structure.
 - Documents are processed one at a time, and chunk sizes are estimated at 4 characters per token.
 - Back up the `nexops_knowledge_documents` volume together with the database.

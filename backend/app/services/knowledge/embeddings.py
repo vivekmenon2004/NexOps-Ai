@@ -37,6 +37,9 @@ class EmbeddingProvider(Protocol):
     def generate_embedding(self, text: str) -> list[float]:
         """Embed a search query."""
 
+    def generate_query_embeddings(self, texts: list[str]) -> list[list[float]]:
+        """Embed several search queries, in order."""
+
     def generate_embeddings(self, texts: list[str], *, title: str) -> list[list[float]]:
         """Embed passages of the document called `title`, in order."""
 
@@ -74,7 +77,10 @@ class GeminiEmbeddingProvider:
     # gemini-embedding-2 takes the retrieval task as part of the text, not as a parameter:
     # https://ai.google.dev/gemini-api/docs/embeddings#task-types-embeddings-2
     def generate_embedding(self, text: str) -> list[float]:
-        return self._embed([f"task: search result | query: {text}"])[0]
+        return self.generate_query_embeddings([text])[0]
+
+    def generate_query_embeddings(self, texts: list[str]) -> list[list[float]]:
+        return self._embed([f"task: search result | query: {text}" for text in texts])
 
     def generate_embeddings(self, texts: list[str], *, title: str) -> list[list[float]]:
         if not texts:

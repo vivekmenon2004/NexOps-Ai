@@ -374,33 +374,12 @@ def search_knowledge_endpoint(
             db,
             current_user=current_user,
             provider=provider,
-            query=payload.query,
+            queries=[payload.query],
             limit=payload.limit,
             application_id=payload.application_id,
         )
     except ServiceDomainError as exc:
         raise_http_from_domain_error(exc)
     return KnowledgeSearchResponse(
-        results=[
-            KnowledgeSearchResult(
-                chunk_id=match.chunk.id,
-                chunk_index=match.chunk.chunk_index,
-                content=match.chunk.content,
-                similarity=round(match.similarity, 4),
-                page_start=match.chunk.page_start,
-                page_end=match.chunk.page_end,
-                section=match.chunk.section,
-                document_id=match.chunk.document_id,
-                document_title=match.chunk.document.title,
-                original_filename=match.chunk.document.original_filename,
-                file_type=match.chunk.document.file_type,
-                application_id=match.chunk.document.application_id,
-                application_name=(
-                    match.chunk.document.application.name
-                    if match.chunk.document.application
-                    else None
-                ),
-            )
-            for match in matches
-        ]
+        results=[KnowledgeSearchResult.model_validate(match) for match in matches]
     )

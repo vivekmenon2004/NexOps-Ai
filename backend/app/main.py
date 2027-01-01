@@ -11,6 +11,7 @@ from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
+from app.core.request_context import REQUEST_ID_HEADER, RequestIdMiddleware
 from app.db.session import get_engine, get_session_factory
 from app.services.knowledge.processing import KnowledgeWorker
 
@@ -58,7 +59,9 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
+        expose_headers=[REQUEST_ID_HEADER],
     )
+    application.add_middleware(RequestIdMiddleware)
 
     register_exception_handlers(application)
     application.include_router(api_router, prefix=settings.api_v1_prefix)
